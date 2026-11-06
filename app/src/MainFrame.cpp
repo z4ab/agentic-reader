@@ -7,6 +7,7 @@
 #include "pdf/OpenPdf.h"
 #include "pdf/PdfEvents.h"
 #include "pdf/PdfView.h"
+#include "project/DownloadDialog.h"
 #include "project/Instructions.h"
 #include "project/InstructionsDialog.h"
 #include "project/Project.h"
@@ -445,6 +446,8 @@ void MainFrame::buildMenuBar()
     fileMenu->Append(wxID_OPEN, "&Open...\tCtrl+O");
     const int openProjectId = wxWindow::NewControlId();
     fileMenu->Append(openProjectId, "Open &Project...\tCtrl+Shift+O");
+    const int openLinkId = wxWindow::NewControlId();
+    fileMenu->Append(openLinkId, "Open &Link...");
     auto* recentMenu = new wxMenu();
     fileMenu->AppendSubMenu(recentMenu, "&Recent");
     auto* recentProjectsMenu = new wxMenu();
@@ -521,6 +524,9 @@ void MainFrame::buildMenuBar()
     Bind(wxEVT_MENU, &MainFrame::onRecent, this, kRecentFileIdBase,
          kRecentFileIdBase + kRecentFileCount - 1);
     Bind(wxEVT_MENU, &MainFrame::onOpenProject, this, openProjectId);
+    Bind(wxEVT_MENU, &MainFrame::onOpenLink, this, openLinkId);
+    Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(!m_projectRoot.empty()); },
+         openLinkId);
     Bind(wxEVT_MENU, &MainFrame::onRecentProject, this, kRecentProjectIdBase,
          kRecentProjectIdBase + kRecentProjectCount - 1);
     Bind(wxEVT_MENU, &MainFrame::onQuit, this, wxID_EXIT);
@@ -776,6 +782,13 @@ void MainFrame::onOpenProject(wxCommandEvent& /*event*/)
                        wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
     if (dialog.ShowModal() == wxID_OK)
         openProjectFolder(normalPath(dialog.GetPath()), true);
+}
+
+void MainFrame::onOpenLink(wxCommandEvent& /*event*/)
+{
+    DownloadDialog dialog(this, m_projectRoot);
+    if (dialog.ShowModal() == wxID_OK)
+        openFile(toWx(dialog.savedPath()));
 }
 
 void MainFrame::onRecentProject(wxCommandEvent& event)

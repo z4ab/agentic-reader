@@ -1,0 +1,16 @@
+# M11.1 acceptance, unsaved project (a folder with no .reader/). Run by
+# tests/acceptance/m11.1.sh.
+wait 3
+key alt+f
+wait 1
+key l
+wait 1
+run xdotool type --delay 0 http://127.0.0.1:18711/loose.pdf
+wait 1
+key Return
+wait 3
+
+# The dialog is gone. loose.pdf is open and listed in the panel, whose header
+# still says "Unsaved project".
+shot unsaved-success
+run tests/acceptance/m11.1-files.sh /tmp/agentic-reader-m11.1/loose loose.pdf sample.pdf

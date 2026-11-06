@@ -93,6 +93,8 @@ private:
     void onOpen(wxCommandEvent& event);
     void onRecent(wxCommandEvent& event);
     void onOpenProject(wxCommandEvent& event);
+    // File > Open Link: downloads a PDF into the open folder and opens it.
+    void onOpenLink(wxCommandEvent& event);
     void onRecentProject(wxCommandEvent& event);
     void onPathDropped(wxCommandEvent& event);
     void onProjectFileActivated(wxCommandEvent& event);

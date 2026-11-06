@@ -1,0 +1,103 @@
+# M11.1 acceptance, saved project with sample.pdf open. Run by
+# tests/acceptance/m11.1.sh, which serves tests/acceptance/m11.1-server.py on
+# port 18711 and checks the server log after the run.
+wait 3
+key alt+f
+wait 1
+
+# The File menu is open. "Open Link..." sits after "Open Project..." and is
+# enabled.
+shot menu-enabled
+
+key l
+wait 1
+
+# The "Open Link" dialog: empty Link and File name, "Save to" naming
+# /tmp/agentic-reader-m11.1/proj, Download greyed out.
+shot dialog-empty
+
+run xdotool type --delay 0 http://127.0.0.1:18711/missing.pdf
+wait 1
+
+# The link is typed, File name reads "missing.pdf", Download is enabled.
+shot dialog-filled
+
+key Return
+wait 2
+
+# Red text: "The server returned error 404." The dialog stays open with the
+# link and name kept.
+shot error-404
+run tests/acceptance/m11.1-files.sh /tmp/agentic-reader-m11.1/proj .reader sample.pdf
+
+key ctrl+a
+run xdotool type --delay 0 http://127.0.0.1:18711/private.pdf
+key Return
+wait 2
+
+# Red text: "This link needs a login, so it can't be downloaded. Use a public
+# link." The fields are enabled again.
+shot error-login
+run tests/acceptance/m11.1-files.sh /tmp/agentic-reader-m11.1/proj .reader sample.pdf
+
+key ctrl+a
+run xdotool type --delay 0 http://127.0.0.1:18711/page.html
+key Return
+wait 2
+
+# Red text: "This link opened a web page, not a PDF. ..."
+shot error-html
+run tests/acceptance/m11.1-files.sh /tmp/agentic-reader-m11.1/proj .reader sample.pdf
+
+key ctrl+a
+run xdotool type --delay 0 http://127.0.0.1:18711/slides.pptx
+key Return
+wait 2
+
+# Red text: "This link did not return a PDF."
+shot error-not-pdf
+run tests/acceptance/m11.1-files.sh /tmp/agentic-reader-m11.1/proj .reader sample.pdf
+
+key ctrl+a
+run xdotool type --delay 0 http://127.0.0.1:18711/sample.pdf
+key Return
+wait 1
+
+# Red text: "\"sample.pdf\" already exists in this folder. Choose another name."
+# The log check in m11.1.sh proves no request was sent.
+shot error-exists
+
+key ctrl+a
+run xdotool type --delay 0 file:///etc/hostname
+key Return
+wait 1
+
+# Red text: "Enter a link that starts with http:// or https://."
+shot error-scheme
+run tests/acceptance/m11.1-files.sh /tmp/agentic-reader-m11.1/proj .reader sample.pdf
+
+key ctrl+a
+run xdotool type --delay 0 http://127.0.0.1:18711/slow.pdf
+key Return
+wait 2
+
+# The download is running: the bar is about half full, the fields and Download
+# are greyed out.
+shot slow-running
+
+key Escape
+wait 2
+
+# Cancelled: the dialog stays open, fields enabled, bar empty, no red text.
+shot slow-cancelled
+run tests/acceptance/m11.1-files.sh /tmp/agentic-reader-m11.1/proj .reader sample.pdf
+
+key ctrl+a
+run xdotool type --delay 0 http://127.0.0.1:18711/notes.pdf
+key Return
+wait 3
+
+# The dialog is gone. notes.pdf is open in the reader, and its row is in the
+# project panel and selected.
+shot success-opened
+run tests/acceptance/m11.1-files.sh /tmp/agentic-reader-m11.1/proj .reader notes.pdf sample.pdf

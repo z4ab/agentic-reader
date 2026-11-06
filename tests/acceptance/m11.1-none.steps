@@ -1,0 +1,14 @@
+# M11.1 acceptance, no folder open. Run by tests/acceptance/m11.1.sh.
+wait 3
+key alt+f
+wait 1
+
+# The File menu is open. "Open Link..." sits after "Open Project..." and is
+# greyed out.
+shot no-folder-menu
+
+key l
+wait 1
+
+# Pressing L on the disabled item opened no dialog.
+shot no-folder-no-dialog
