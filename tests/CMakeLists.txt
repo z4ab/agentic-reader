@@ -29,6 +29,20 @@ target_compile_definitions(test_find PRIVATE TEST_DATA_DIR="${CMAKE_CURRENT_SOUR
 target_link_libraries(test_find PRIVATE doctest::doctest reader_core)
 add_test(NAME find COMMAND test_find)
 
+add_executable(test_highlight_shape test_highlight_shape.cpp)
+target_compile_definitions(test_highlight_shape PRIVATE TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+target_link_libraries(test_highlight_shape PRIVATE doctest::doctest reader_core)
+add_test(NAME highlight_shape COMMAND test_highlight_shape)
+
+add_executable(test_highlights test_highlights.cpp)
+target_compile_definitions(test_highlights PRIVATE TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+target_link_libraries(test_highlights PRIVATE doctest::doctest nlohmann_json::nlohmann_json reader_core)
+add_test(NAME highlights COMMAND test_highlights)
+
+add_executable(test_highlights_edge test_highlights_edge.cpp)
+target_link_libraries(test_highlights_edge PRIVATE doctest::doctest nlohmann_json::nlohmann_json reader_core)
+add_test(NAME highlights_edge COMMAND test_highlights_edge)
+
 add_executable(test_instructions test_instructions.cpp)
 target_link_libraries(test_instructions PRIVATE doctest::doctest reader_core)
 add_test(NAME instructions COMMAND test_instructions)
