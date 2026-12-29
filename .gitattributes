@@ -1,0 +1,4 @@
+# LF everywhere, also on Windows: vcpkg patches, shell scripts and test data depend on it.
+* text=auto eol=lf
+*.pdf binary
+*.png binary

@@ -107,7 +107,7 @@ std::unique_ptr<PdfDocument> openOk(const char* name)
     return doc;
 }
 
-bool near(double a, double b, double tol)
+bool isNear(double a, double b, double tol)
 {
     return std::abs(a - b) <= tol + 1e-9;
 }
@@ -243,15 +243,15 @@ TEST_CASE("text_layer textBoxes gives bboxes in page points from the top-left")
     REQUIRE(boxes.size() > static_cast<std::size_t>(kZebra));
 
     const RectPts z = boxes[kZebra].bbox;
-    CHECK(near(z.x, 144.348, 0.5));
-    CHECK(near(z.y, 184.633, 0.5));
-    CHECK(near(z.w, 30.567, 0.5));
-    CHECK(near(z.h, 10.616, 0.5));
+    CHECK(isNear(z.x, 144.348, 0.5));
+    CHECK(isNear(z.y, 184.633, 0.5));
+    CHECK(isNear(z.w, 30.567, 0.5));
+    CHECK(isNear(z.h, 10.616, 0.5));
 
     // The title sits near the top of the page, the page number near the bottom.
     const RectPts title = boxes[0].bbox;
-    CHECK(near(title.x, 110.854, 0.5));
-    CHECK(near(title.y, 125.806, 0.5));
+    CHECK(isNear(title.x, 110.854, 0.5));
+    CHECK(isNear(title.y, 125.806, 0.5));
     CHECK(boxes.back().bbox.y > 600);
 
     for (const TextBox& b : boxes) {
@@ -305,8 +305,8 @@ TEST_CASE("text_layer textBoxes on a rotated page uses the displayed orientation
 {
     auto doc = openOk("rotated.pdf");
     const wxRealPoint size = doc->pageSizePts(0);
-    REQUIRE(near(size.x, 792, 0.5));
-    REQUIRE(near(size.y, 612, 0.5));
+    REQUIRE(isNear(size.x, 792, 0.5));
+    REQUIRE(isNear(size.y, 612, 0.5));
 
     const std::vector<TextBox> boxes = doc->textBoxes(0);
     REQUIRE(boxes.size() == std::size(kPage0Words));
@@ -347,16 +347,16 @@ TEST_CASE("text_layer pageToView maps points by zoom and page offset")
     REQUIRE(l.pageRect(1).y == 1608);
 
     const PageRect v = l.pageToView(1, rectPts(100, 50, 30, 10));
-    CHECK(near(v.x, 518, 1));
-    CHECK(near(v.y, 1708, 1));
-    CHECK(near(v.w, 60, 1));
-    CHECK(near(v.h, 20, 1));
+    CHECK(isNear(v.x, 518, 1));
+    CHECK(isNear(v.y, 1708, 1));
+    CHECK(isNear(v.w, 60, 1));
+    CHECK(isNear(v.h, 20, 1));
 
     const PageRect v0 = l.pageToView(0, rectPts(10, 20, 5, 5));
-    CHECK(near(v0.x, 32, 1));
-    CHECK(near(v0.y, 52, 1));
-    CHECK(near(v0.w, 10, 1));
-    CHECK(near(v0.h, 10, 1));
+    CHECK(isNear(v0.x, 32, 1));
+    CHECK(isNear(v0.y, 52, 1));
+    CHECK(isNear(v0.w, 10, 1));
+    CHECK(isNear(v0.h, 10, 1));
 }
 
 TEST_CASE("text_layer pageToView of the whole page is the page rect")
@@ -370,10 +370,10 @@ TEST_CASE("text_layer pageToView of the whole page is the page rect")
             const auto& s = sizes[static_cast<std::size_t>(page)];
             const PageRect v = l.pageToView(page, rectPts(0, 0, s.w, s.h));
             const PageRect r = l.pageRect(page);
-            CHECK(near(v.x, r.x, 1));
-            CHECK(near(v.y, r.y, 1));
-            CHECK(near(v.x + v.w, r.x + r.w, 1));
-            CHECK(near(v.y + v.h, r.y + r.h, 1));
+            CHECK(isNear(v.x, r.x, 1));
+            CHECK(isNear(v.y, r.y, 1));
+            CHECK(isNear(v.x + v.w, r.x + r.w, 1));
+            CHECK(isNear(v.y + v.h, r.y + r.h, 1));
         }
     }
 }
@@ -384,13 +384,13 @@ TEST_CASE("text_layer viewToPage finds the page and the point in points")
 
     const PagePoint p = l.viewToPage(ViewPoint{518, 1708});
     CHECK(p.page == 1);
-    CHECK(near(p.pt.x, 100, 0.5));
-    CHECK(near(p.pt.y, 50, 0.5));
+    CHECK(isNear(p.pt.x, 100, 0.5));
+    CHECK(isNear(p.pt.y, 50, 0.5));
 
     const PagePoint q = l.viewToPage(ViewPoint{12, 12});
     CHECK(q.page == 0);
-    CHECK(near(q.pt.x, 0, 0.5));
-    CHECK(near(q.pt.y, 0, 0.5));
+    CHECK(isNear(q.pt.x, 0, 0.5));
+    CHECK(isNear(q.pt.y, 0, 0.5));
 }
 
 TEST_CASE("text_layer viewToPage returns no page outside the pages")
@@ -488,8 +488,8 @@ TEST_CASE("text_layer mapping is in DIPs and ignores the HiDPI scale")
                 const PagePoint pa = base.viewToPage(ViewPoint{a.x + 3, a.y + 2});
                 const PagePoint pb = hi.viewToPage(ViewPoint{a.x + 3, a.y + 2});
                 CHECK(pa.page == pb.page);
-                CHECK(near(pa.pt.x, pb.pt.x, 1e-6));
-                CHECK(near(pa.pt.y, pb.pt.y, 1e-6));
+                CHECK(isNear(pa.pt.x, pb.pt.x, 1e-6));
+                CHECK(isNear(pa.pt.y, pb.pt.y, 1e-6));
             }
         }
     }
@@ -695,8 +695,8 @@ TEST_CASE("text_layer RenderWorker posts text boxes with the image when asked")
         CAPTURE(i);
         CHECK((*withText.textBoxes)[i].text == expected[i].text);
         CHECK((*withText.textBoxes)[i].index == expected[i].index);
-        CHECK(near((*withText.textBoxes)[i].bbox.x, expected[i].bbox.x, 1e-6));
-        CHECK(near((*withText.textBoxes)[i].bbox.y, expected[i].bbox.y, 1e-6));
+        CHECK(isNear((*withText.textBoxes)[i].bbox.x, expected[i].bbox.x, 1e-6));
+        CHECK(isNear((*withText.textBoxes)[i].bbox.y, expected[i].bbox.y, 1e-6));
     }
 
     // Lazy: no text unless the request asks for it.

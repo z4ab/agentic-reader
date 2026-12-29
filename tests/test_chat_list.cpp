@@ -217,20 +217,30 @@ public:
         if (const char* old = std::getenv(name)) {
             m_old = old;
         }
-        ::setenv(name, value.c_str(), 1);
+        set(name, value.c_str());
     }
     ~ScopedEnv()
     {
-        if (m_old) {
-            ::setenv(m_name, m_old->c_str(), 1);
-        } else {
-            ::unsetenv(m_name);
-        }
+        set(m_name, m_old ? m_old->c_str() : nullptr);
     }
     ScopedEnv(const ScopedEnv&) = delete;
     ScopedEnv& operator=(const ScopedEnv&) = delete;
 
 private:
+    // A null value removes the variable.
+    static void set(const char* name, const char* value)
+    {
+#ifdef _WIN32
+        _putenv_s(name, value ? value : "");
+#else
+        if (value) {
+            ::setenv(name, value, 1);
+        } else {
+            ::unsetenv(name);
+        }
+#endif
+    }
+
     const char* m_name;
     std::optional<std::string> m_old;
 };

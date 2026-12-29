@@ -55,5 +55,6 @@ target_compile_definitions(reader_core PRIVATE READER_VERSION="${PROJECT_VERSION
 target_compile_features(reader_core PUBLIC cxx_std_20)
 target_link_libraries(reader_core PUBLIC md4c::md4c-html nlohmann_json::nlohmann_json Threads::Threads unofficial::poppler::poppler-cpp wx::core wx::base wx::html wx::net)
 
-add_executable(agentic-reader src/main.cpp)
+# WIN32: wxIMPLEMENT_APP defines WinMain, not main, on Windows. Ignored elsewhere.
+add_executable(agentic-reader WIN32 src/main.cpp)
 target_link_libraries(agentic-reader PRIVATE reader_core)

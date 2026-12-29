@@ -110,10 +110,17 @@ void writeFile(const fs::path& path, const std::string& content)
     REQUIRE(out.good());
 }
 
+// UTF-8. On Windows path.string() throws for a name the system code page cannot hold.
+std::string nameOf(const fs::path& path)
+{
+    const std::u8string text = path.u8string();
+    return std::string(text.begin(), text.end());
+}
+
 std::string readFile(const fs::path& path)
 {
     std::ifstream in(path, std::ios::binary);
-    REQUIRE_MESSAGE(in.good(), "cannot read " << path.string());
+    REQUIRE_MESSAGE(in.good(), "cannot read " << nameOf(path));
     return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 
@@ -174,7 +181,7 @@ public:
         }
         CHECK(files == m_pdfs.size());
         for (const auto& [path, before] : m_pdfs) {
-            const std::string name = path.string();
+            const std::string name = nameOf(path);
             INFO(name);
             REQUIRE(fs::exists(path));
             const bool sameTime = fs::last_write_time(path) == before.second;
