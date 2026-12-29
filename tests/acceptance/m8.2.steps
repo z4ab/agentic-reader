@@ -1,0 +1,63 @@
+# M8.2 acceptance, run 1 of 2: the Flatpak with an empty home. Run through
+#   tests/acceptance/m8.2.sh <outdir>
+# which sets up /tmp/agentic-reader-m8.2 and the private
+# keyring, and checks files after the run.
+#
+# Geometry as in m6.2.steps. Assumes Preferences works as in m7.1.steps: Alt+E
+# then P opens it with the focus in the key field, and Return accepts it.
+wait 3
+
+# First start in the sandbox: the main window, drawn with readable text (no
+# boxes in place of letters) and the toolbar below the menu. No project, no document. The
+# chat pane shows the first-run banner that asks for an API key. No error box.
+shot start
+
+key ctrl+shift+o
+wait 2
+key alt+Home
+wait 1
+key ctrl+l
+wait 1
+key space
+key Home
+run xdotool type --delay 0 /tmp/agentic-reader-m8.2/home/Papers
+key End BackSpace
+wait 1
+
+# The GTK folder chooser shows the real path
+# /tmp/agentic-reader-m8.2/home/Papers, not one under /run/user or /run/flatpak.
+shot folder-chooser
+
+key Return
+wait 3
+run test -d /tmp/agentic-reader-m8.2/home/Papers/.reader
+
+click 110 700
+key Home Return
+wait 3
+
+# Papers is the open, saved project: the left pane names it and lists
+# sample.pdf. The PDF pane shows page 1 of sample.pdf with its text.
+shot project-open
+
+key alt+e
+wait 1
+key p
+wait 2
+
+# Preferences is open with an empty key field. There is no message that keys
+# cannot be stored: the sandbox reaches the secret service.
+shot preferences
+
+type sk-ant-test-FAKEKEY0123456789
+wait 1
+key Return
+wait 3
+
+# The dialog closed without an error box. The first-run banner is gone and the
+# chat pane shows its message input.
+shot key-saved
+
+# The app started the packaged sidecar, with pdftoppm on its PATH.
+run tests/acceptance/m8.2.sh --check-sidecar
+wait 1

@@ -1,7 +1,18 @@
 find_package(md4c CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(Threads REQUIRED)
-find_package(unofficial-poppler CONFIG REQUIRED)
+
+# Only the vcpkg port has a CMake package. Poppler itself installs .pc files.
+if(DEFINED VCPKG_TOOLCHAIN)
+    find_package(unofficial-poppler CONFIG REQUIRED)
+    set(POPPLER_TARGET unofficial::poppler::poppler-cpp)
+else()
+    find_package(PkgConfig REQUIRED)
+    # `poppler` gives the core library and, if installed, its headers.
+    pkg_check_modules(POPPLER REQUIRED IMPORTED_TARGET poppler-cpp poppler)
+    set(POPPLER_TARGET PkgConfig::POPPLER)
+endif()
+
 find_package(wxWidgets CONFIG REQUIRED)
 
 # The vcpkg poppler target exports include/poppler. poppler-cpp headers live in
@@ -53,8 +64,12 @@ target_include_directories(reader_core PUBLIC src)
 target_include_directories(reader_core SYSTEM PUBLIC ${POPPLER_CPP_INCLUDE_DIR})
 target_compile_definitions(reader_core PRIVATE READER_VERSION="${PROJECT_VERSION}")
 target_compile_features(reader_core PUBLIC cxx_std_20)
-target_link_libraries(reader_core PUBLIC md4c::md4c-html nlohmann_json::nlohmann_json Threads::Threads unofficial::poppler::poppler-cpp wx::core wx::base wx::html wx::net)
+target_link_libraries(reader_core PUBLIC md4c::md4c-html nlohmann_json::nlohmann_json Threads::Threads ${POPPLER_TARGET} wx::core wx::base wx::html wx::net)
 
 # WIN32: wxIMPLEMENT_APP defines WinMain, not main, on Windows. Ignored elsewhere.
 add_executable(agentic-reader WIN32 src/main.cpp)
 target_link_libraries(agentic-reader PRIVATE reader_core)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    install(TARGETS agentic-reader RUNTIME DESTINATION bin)
+endif()

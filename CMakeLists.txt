@@ -18,7 +18,11 @@ if(MSVC)
     add_compile_options(/utf-8)
 endif()
 
-enable_testing()
+# Packages turn this off, because the tests need doctest.
+option(BUILD_TESTING "Build the tests" ON)
 
 add_subdirectory(app)
-add_subdirectory(tests)
+if(BUILD_TESTING)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

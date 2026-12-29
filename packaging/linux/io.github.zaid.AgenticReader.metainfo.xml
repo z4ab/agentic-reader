@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.zaid.AgenticReader</id>
+  <!-- The licence of this file only. The app has no project_license yet. -->
+  <metadata_license>CC0-1.0</metadata_license>
+  <name>Agentic Reader</name>
+  <summary>Read PDFs and ask Claude about them</summary>
+  <description>
+    <p>A PDF reader with a Claude chat pane that knows what you are reading. Each prompt carries the open file, the current page and your selection, so you can ask about a passage without copying it.</p>
+    <ul>
+      <li>Zoom, continuous and single-page layouts, and fullscreen presentation</li>
+      <li>Text selection and search</li>
+      <li>Projects: folders of PDFs with their own instructions and saved chats</li>
+    </ul>
+    <p>Chat needs an Anthropic API key.</p>
+  </description>
+  <launchable type="desktop-id">io.github.zaid.AgenticReader.desktop</launchable>
+  <url type="homepage">https://github.com/z4ab/agentic-reader</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-29"/>
+  </releases>
+</component>

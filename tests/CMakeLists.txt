@@ -33,6 +33,11 @@ target_compile_definitions(test_find PRIVATE TEST_DATA_DIR="${CMAKE_CURRENT_SOUR
 target_link_libraries(test_find PRIVATE doctest::doctest reader_core)
 add_test(NAME find COMMAND test_find)
 
+# Checks the files in packaging/linux (needs python3 with PyYAML: apt install python3-yaml).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_test(NAME flatpak COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/test_flatpak.py ${PROJECT_SOURCE_DIR})
+endif()
+
 add_executable(test_highlight_shape test_highlight_shape.cpp)
 target_compile_definitions(test_highlight_shape PRIVATE TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 target_link_libraries(test_highlight_shape PRIVATE doctest::doctest reader_core)
@@ -154,6 +159,13 @@ endif()
 add_executable(test_sidecar_env test_sidecar_env.cpp)
 target_link_libraries(test_sidecar_env PRIVATE doctest::doctest reader_core)
 add_test(NAME sidecar_env COMMAND test_sidecar_env)
+
+# The packaged folder layout of the Flatpak.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(test_sidecar_packaged test_sidecar_packaged.cpp)
+    target_link_libraries(test_sidecar_packaged PRIVATE doctest::doctest reader_core)
+    add_test(NAME sidecar_packaged COMMAND test_sidecar_packaged)
+endif()
 
 if(NOT WIN32)
     add_executable(test_sidecar_log test_sidecar_log.cpp)

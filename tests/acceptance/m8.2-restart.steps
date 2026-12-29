@@ -1,0 +1,21 @@
+# M8.2 acceptance, run 2 of 2: a new sandbox with the home and the keyring of
+# run 1. Run through tests/acceptance/m8.2.sh.
+wait 4
+
+# The app came back to the project Papers with sample.pdf open. The chat pane
+# shows its message input, not the first-run banner: the key was found.
+shot restored
+
+run tests/acceptance/m8.2.sh --check-sidecar
+
+key alt+e
+wait 1
+key p
+wait 2
+
+# Preferences: the key field holds the saved key, masked. No message that keys
+# cannot be stored.
+shot key-restored
+
+key Escape
+wait 1
