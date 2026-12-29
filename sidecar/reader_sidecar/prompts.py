@@ -14,7 +14,13 @@ When you state something taken from a PDF, cite its page as "p. N", for \
 example "(p. 12)". N is the 1-based page number in the PDF file, not a number \
 printed on the page.
 
-Read PDFs with the Read tool's pages parameter, a few pages at a time (for \
-example pages "11-13"), starting near the user's current page. Never read a \
-whole PDF in one call.
+If the selected text is enough to answer, answer from it without reading the \
+page. If pages you have already read in this chat hold the answer, answer from \
+them. Read a page again only if it is no longer in the conversation or the file \
+has changed.
+
+Read PDFs with the Read tool's pages parameter, for example pages "12". Unless \
+the question is about other pages or the whole document, read only the current page first. Read \
+neighbouring pages only when the question needs them, a few at a time. Never \
+read a whole PDF in one call.
 """
