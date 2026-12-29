@@ -60,6 +60,7 @@ silent).
 """
 
 import asyncio
+import copy
 import io
 import json
 import queue
@@ -69,6 +70,8 @@ from typing import Any
 import pytest
 from claude_agent_sdk import (
     AssistantMessage,
+    RateLimitEvent,
+    RateLimitInfo,
     ResultMessage,
     StreamEvent,
     SystemMessage,
@@ -499,3 +502,182 @@ async def test_eof_closes_every_chat(project):
     for client in clients:
         assert client.disconnects >= 1
         assert not client.connected
+
+
+# Rate limits (M12.1)
+
+# `rate_limit_info` as captured live on 2026-11-06 from CLI 2.1.292.
+RATE_LIMIT_CAPTURE = {
+    "status": "allowed",
+    "resetsAt": 1794010800,
+    "rateLimitType": "five_hour",
+    "overageStatus": "rejected",
+    "overageDisabledReason": "org_level_disabled",
+    "isUsingOverage": False,
+    "unifiedWindows": {
+        "five_hour": {"utilization": 0.36, "resetsAt": 1794010800},
+        "seven_day": {"utilization": 0.18, "resetsAt": 1794326400},
+    },
+}
+FIVE_HOUR = {"utilization": 0.36, "resets_at": 1794010800}
+SEVEN_DAY = {"utilization": 0.18, "resets_at": 1794326400}
+RATE_LIMITS_LINE = {"type": "rate_limits", "five_hour": FIVE_HOUR, "seven_day": SEVEN_DAY}
+MISSING = object()
+
+
+def capture(windows: Any = None, **changes: Any) -> RateLimitEvent:
+    """The captured event as the SDK parses it.
+
+    `windows` replaces entries of unifiedWindows, `changes` top-level keys.
+    MISSING removes the key.
+    """
+    raw = copy.deepcopy(RATE_LIMIT_CAPTURE)
+    for target, updates in ((raw["unifiedWindows"], windows or {}), (raw, changes)):
+        for key, value in updates.items():
+            if value is MISSING:
+                del target[key]
+            else:
+                target[key] = value
+    info = RateLimitInfo(
+        status=raw["status"],
+        resets_at=raw["resetsAt"],
+        rate_limit_type=raw["rateLimitType"],
+        utilization=raw.get("utilization"),
+        overage_status=raw["overageStatus"],
+        overage_disabled_reason=raw["overageDisabledReason"],
+        raw=raw,
+    )
+    return RateLimitEvent(rate_limit_info=info, uuid="rl-1", session_id=SESSION)
+
+
+def rate_limits(sc: Sidecar) -> list[dict[str, Any]]:
+    return [m for m in sc.sent() if m["type"] == "rate_limits"]
+
+
+async def rate_limits_of_reply(project: Path, *events: RateLimitEvent) -> list[dict[str, Any]]:
+    """Run one normal reply that starts with `events`. Return its rate_limits messages."""
+    async with Sidecar([*events, *short_turn()]) as sc:
+        sc.open(project)
+        await sc.new_chat("c1")
+        await sc.ask("c1")
+        # The reply itself is unaffected.
+        assert [m["type"] for m in sc.replies("c1")] == ["text_delta", "result"]
+        return rate_limits(sc)
+
+
+async def test_rate_limit_event_forwards_both_windows_in_stream_order(project):
+    async with Sidecar([capture(), *short_turn()]) as sc:
+        sc.open(project)
+        await sc.new_chat("c1")
+        await sc.ask("c1")
+        types = [m["type"] for m in sc.sent()]
+        assert types[-4:] == ["chat_started", "rate_limits", "text_delta", "result"]
+        # The whole message: no chat_id and no other key of the event.
+        assert rate_limits(sc) == [RATE_LIMITS_LINE]
+
+
+async def test_rate_limits_ignore_every_other_key(project):
+    event = capture(
+        {
+            "five_hour": {"utilization": 0.36, "resetsAt": 1794010800, "status": "allowed"},
+            "seven_day_opus": {"utilization": 0.9, "resetsAt": 1794326400},
+        },
+        utilization=0.99,
+        resetsAt=1,
+    )
+    assert await rate_limits_of_reply(project, event) == [RATE_LIMITS_LINE]
+
+
+async def test_each_rate_limit_event_is_forwarded(project):
+    later = capture({"five_hour": {"utilization": 0.41, "resetsAt": 1794010800}})
+    sent = await rate_limits_of_reply(project, capture(), later)
+    assert [m["five_hour"]["utilization"] for m in sent] == [0.36, 0.41]
+
+
+@pytest.mark.parametrize("utilization", [0, 0.0, 1, 1.0])
+async def test_utilization_zero_and_one_are_kept(project, utilization):
+    event = capture({"five_hour": {"utilization": utilization, "resetsAt": 1794010800}})
+    [sent] = await rate_limits_of_reply(project, event)
+    assert sent["five_hour"] == {"utilization": utilization, "resets_at": 1794010800}
+
+
+async def test_whole_float_reset_time_is_sent_as_an_integer(project):
+    event = capture({"five_hour": {"utilization": 0.36, "resetsAt": 1794010800.0}})
+    [sent] = await rate_limits_of_reply(project, event)
+    assert sent["five_hour"] == FIVE_HOUR
+    assert type(sent["five_hour"]["resets_at"]) is int
+
+
+BAD_WINDOWS = [
+    pytest.param(MISSING, id="window_missing"),
+    pytest.param(None, id="window_null"),
+    pytest.param("0.36", id="window_string"),
+    pytest.param([0.36, 1794010800], id="window_list"),
+    pytest.param({}, id="window_empty"),
+    pytest.param({"resetsAt": 1794010800}, id="utilization_missing"),
+    pytest.param({"utilization": None, "resetsAt": 1794010800}, id="utilization_null"),
+    pytest.param({"utilization": "0.36", "resetsAt": 1794010800}, id="utilization_string"),
+    pytest.param({"utilization": True, "resetsAt": 1794010800}, id="utilization_bool"),
+    pytest.param({"utilization": float("nan"), "resetsAt": 1794010800}, id="utilization_nan"),
+    pytest.param({"utilization": float("inf"), "resetsAt": 1794010800}, id="utilization_inf"),
+    pytest.param({"utilization": 0.36}, id="resets_at_missing"),
+    pytest.param({"utilization": 0.36, "resetsAt": None}, id="resets_at_null"),
+    pytest.param({"utilization": 0.36, "resetsAt": "1794010800"}, id="resets_at_string"),
+    pytest.param({"utilization": 0.36, "resetsAt": True}, id="resets_at_bool"),
+    pytest.param({"utilization": 0.36, "resetsAt": float("nan")}, id="resets_at_nan"),
+    pytest.param({"utilization": 0.36, "resetsAt": float("inf")}, id="resets_at_inf"),
+]
+
+
+@pytest.mark.parametrize("name", ["five_hour", "seven_day"])
+@pytest.mark.parametrize("window", BAD_WINDOWS)
+async def test_one_bad_window_becomes_null(project, name, window):
+    sent = await rate_limits_of_reply(project, capture({name: window}))
+    assert sent == [{**RATE_LIMITS_LINE, name: None}]
+
+
+@pytest.mark.parametrize("window", BAD_WINDOWS)
+async def test_two_bad_windows_send_nothing(project, window):
+    assert await rate_limits_of_reply(project, capture({"five_hour": window, "seven_day": window})) == []
+
+
+@pytest.mark.parametrize(
+    "windows",
+    [
+        pytest.param(MISSING, id="missing"),
+        pytest.param(None, id="null"),
+        pytest.param({}, id="empty"),
+        pytest.param([], id="list"),
+        pytest.param("five_hour", id="string"),
+        pytest.param({"seven_day_opus": {"utilization": 0.9, "resetsAt": 1794326400}}, id="other_window"),
+    ],
+)
+async def test_no_unified_windows_sends_nothing(project, windows):
+    assert await rate_limits_of_reply(project, capture(unifiedWindows=windows)) == []
+
+
+@pytest.mark.parametrize("ending", ["plain_result", "error_result"])
+async def test_rejected_event_without_reply_is_forwarded_and_still_an_error(project, ending):
+    """rate_limits is not reply output, so the silent turn still fails."""
+    end = result()
+    if ending == "error_result":
+        end.is_error = True
+        end.api_error_status = 429
+    async with Sidecar([capture(status="rejected"), end], short_turn("Later.")) as sc:
+        sc.open(project)
+        await sc.new_chat("c1")
+        sc.prompt("c1", seq=4)
+        # A wrong implementation sends `result`, so wait for either.
+        deadline = asyncio.get_running_loop().time() + TIMEOUT
+        while not sc.replies("c1") and asyncio.get_running_loop().time() < deadline:
+            await asyncio.sleep(0.01)
+        assert [(m["type"], m.get("kind"), m.get("seq")) for m in sc.replies("c1")] == [("error", "rate_limit", 4)]
+        assert rate_limits(sc) == [RATE_LIMITS_LINE]
+
+        # The chat stays open.
+        await sc.ask("c1", seq=5)
+        assert sc.count("error", "c1") == 1
+
+
+async def test_rejected_event_with_a_reply_keeps_the_result(project):
+    assert await rate_limits_of_reply(project, capture(status="rejected")) == [RATE_LIMITS_LINE]

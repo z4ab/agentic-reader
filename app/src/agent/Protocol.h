@@ -114,9 +114,24 @@ struct Error
     std::optional<std::int64_t> seq;
 };
 
+// One subscription window. `utilization` is 1.0 at the limit, `resetsAt` is in
+// Unix seconds.
+struct RateLimitWindow
+{
+    double utilization = 0.0;
+    std::int64_t resetsAt = 0;
+};
+
+// Subscription usage of the account, not of one chat.
+struct RateLimits
+{
+    std::optional<RateLimitWindow> fiveHour;
+    std::optional<RateLimitWindow> sevenDay;
+};
+
 using Inbound = std::variant<OpenProject, Prompt, NewChat, ResumeChat, Interrupt, PermissionReply>;
-using Outbound =
-    std::variant<Ready, ChatStarted, TextDelta, ToolUse, PermissionRequest, Result, Error>;
+using Outbound = std::variant<Ready, ChatStarted, TextDelta, ToolUse, PermissionRequest, Result,
+                              Error, RateLimits>;
 
 // The "type" string of a message, such as "open_project".
 const char* typeName(const Inbound& msg);

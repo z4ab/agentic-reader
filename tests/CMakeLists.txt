@@ -148,3 +148,7 @@ add_test(NAME text_layer COMMAND test_text_layer)
 add_executable(test_tool_format test_tool_format.cpp)
 target_link_libraries(test_tool_format PRIVATE doctest::doctest reader_core)
 add_test(NAME tool_format COMMAND test_tool_format)
+
+add_executable(test_usage_format test_usage_format.cpp)
+target_link_libraries(test_usage_format PRIVATE doctest::doctest reader_core)
+add_test(NAME usage_format COMMAND test_usage_format)

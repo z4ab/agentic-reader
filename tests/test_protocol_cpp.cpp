@@ -12,12 +12,12 @@
 //       app to sidecar:  OpenProject, Prompt, NewChat, ResumeChat, Interrupt,
 //                        PermissionReply
 //       sidecar to app:  Ready, ChatStarted, TextDelta, ToolUse,
-//                        PermissionRequest, Result, Error
+//                        PermissionRequest, Result, Error, RateLimits (M12.1)
 //     plus Context for the `context` object of `prompt`. Structs are default
 //     constructible and carry no `type` member. The struct type is the type.
 //   - Members are the JSON fields in camelCase: path, chatId, text, context,
 //     sessionId, reqId, allow, version, name, input, tool, usage, costUsd,
-//     kind, message, seq. Context has file, page, pageCount, selection.
+//     kind, message, seq, fiveHour, sevenDay. Context has file, page, pageCount, selection.
 //   - Member types:
 //       string fields                    std::string
 //       "string or null"                 std::optional<std::string>
@@ -27,10 +27,18 @@
 //       allow                            bool
 //       costUsd                          double
 //       input, usage                     nlohmann::json (an object)
+//       RateLimits::fiveHour, sevenDay   std::optional<RateLimitWindow>
+//   - struct RateLimitWindow { double utilization; std::int64_t resetsAt; },
+//     both zero by default. When the window is not null, both fields are
+//     required and a wrong JSON type rejects the message, as for any other
+//     message. A missing or null window is std::nullopt. Both may be null.
+//   - RateLimits is the last alternative of Outbound. Its PROTOCOL.md example
+//     is kRateLimitsLine below, verbatim.
 //   - using Inbound = std::variant<OpenProject, Prompt, NewChat, ResumeChat,
 //                                  Interrupt, PermissionReply>;
 //     using Outbound = std::variant<Ready, ChatStarted, TextDelta, ToolUse,
-//                                   PermissionRequest, Result, Error>;
+//                                   PermissionRequest, Result, Error,
+//                                   RateLimits>;
 //   - nlohmann::json toJson(const Inbound&) and
 //     nlohmann::json toJson(const Outbound&) write the object including
 //     "type".
@@ -96,12 +104,15 @@ const char* const kResultLine =
     R"({"type":"result","chat_id":"6f1c2a52-3b8e-4d1a-9a57-0c2b9a1e4f10","session_id":"b2d4e6f8-1a3c-4e5f-8a9b-0c1d2e3f4a5b","usage":{"input_tokens":1200,"output_tokens":340},"cost_usd":0.0123})";
 const char* const kErrorLine =
     R"({"type":"error","chat_id":"6f1c2a52-3b8e-4d1a-9a57-0c2b9a1e4f10","kind":"busy","message":"chat is busy","seq":4})";
+const char* const kRateLimitsLine =
+    R"({"type":"rate_limits","five_hour":{"utilization":0.36,"resets_at":1794010800},"seven_day":{"utilization":0.18,"resets_at":1794326400}})";
 
 const std::set<std::string> kInboundTypes = {
     "open_project", "prompt", "new_chat", "resume_chat", "interrupt", "permission_reply",
 };
 const std::set<std::string> kOutboundTypes = {
     "ready", "chat_started", "text_delta", "tool_use", "permission_request", "result", "error",
+    "rate_limits",
 };
 
 // Parses `line` as an app message. Fails the test case when fromJson fails.
@@ -362,6 +373,70 @@ TEST_CASE("error with null chat_id and seq round-trips and keeps an unknown kind
     checkOutboundRoundTrip(line);
 }
 
+TEST_CASE("rate_limits example round-trips")
+{
+    const auto msg = parseOutbound(kRateLimitsLine);
+    REQUIRE(std::holds_alternative<protocol::RateLimits>(msg));
+    CHECK(std::string(protocol::typeName(msg)) == "rate_limits");
+    const auto& m = std::get<protocol::RateLimits>(msg);
+    REQUIRE(m.fiveHour.has_value());
+    CHECK(m.fiveHour->utilization == doctest::Approx(0.36));
+    CHECK(m.fiveHour->resetsAt == 1794010800);
+    REQUIRE(m.sevenDay.has_value());
+    CHECK(m.sevenDay->utilization == doctest::Approx(0.18));
+    CHECK(m.sevenDay->resetsAt == 1794326400);
+    checkOutboundRoundTrip(kRateLimitsLine);
+}
+
+TEST_CASE("rate_limits with null windows round-trips and writes null")
+{
+    const std::string onlySevenDay =
+        R"({"type":"rate_limits","five_hour":null,"seven_day":{"utilization":1,"resets_at":1794326400}})";
+    const auto seven = parseOutbound(onlySevenDay);
+    REQUIRE(std::holds_alternative<protocol::RateLimits>(seven));
+    CHECK_FALSE(std::get<protocol::RateLimits>(seven).fiveHour.has_value());
+    REQUIRE(std::get<protocol::RateLimits>(seven).sevenDay.has_value());
+    // An integer utilization is a number.
+    CHECK(std::get<protocol::RateLimits>(seven).sevenDay->utilization == doctest::Approx(1.0));
+    checkOutboundRoundTrip(onlySevenDay);
+
+    const std::string onlyFiveHour =
+        R"({"type":"rate_limits","five_hour":{"utilization":0.0,"resets_at":1794010800},"seven_day":null})";
+    const auto five = parseOutbound(onlyFiveHour);
+    REQUIRE(std::holds_alternative<protocol::RateLimits>(five));
+    CHECK(std::get<protocol::RateLimits>(five).fiveHour.has_value());
+    CHECK_FALSE(std::get<protocol::RateLimits>(five).sevenDay.has_value());
+    checkOutboundRoundTrip(onlyFiveHour);
+
+    checkOutboundRoundTrip(R"({"type":"rate_limits","five_hour":null,"seven_day":null})");
+
+    // A missing window reads as null, like any other nullable field.
+    const auto bare = parseOutbound(R"({"type":"rate_limits"})");
+    REQUIRE(std::holds_alternative<protocol::RateLimits>(bare));
+    CHECK(protocol::toJson(bare)
+          == json::parse(R"({"type":"rate_limits","five_hour":null,"seven_day":null})"));
+}
+
+TEST_CASE("rate_limits with a malformed window is rejected without throwing")
+{
+    for (const char* window : {
+             "5", R"("x")", "[]", "{}",
+             R"({"utilization":0.5})",
+             R"({"resets_at":1794010800})",
+             R"({"utilization":null,"resets_at":1794010800})",
+             R"({"utilization":"0.5","resets_at":1794010800})",
+             R"({"utilization":true,"resets_at":1794010800})",
+             R"({"utilization":0.5,"resets_at":"1794010800"})",
+             R"({"utilization":0.5,"resets_at":null})",
+         }) {
+        for (const char* key : {"five_hour", "seven_day"}) {
+            json msg = json::parse(kRateLimitsLine);
+            msg[key] = json::parse(window);
+            CHECK(outboundFails(msg));
+        }
+    }
+}
+
 TEST_CASE("every example line in PROTOCOL.md round-trips and every message is covered")
 {
     const auto lines = protocolExampleLines();
@@ -394,7 +469,7 @@ TEST_CASE("the example lines in this file match PROTOCOL.md")
     for (const char* literal : {kOpenProjectLine, kPromptLine, kNewChatLine, kResumeChatLine,
                                 kInterruptLine, kPermissionReplyLine, kReadyLine, kChatStartedLine,
                                 kTextDeltaLine, kToolUseLine, kPermissionRequestLine, kResultLine,
-                                kErrorLine}) {
+                                kErrorLine, kRateLimitsLine}) {
         const std::string line = literal;
         INFO("line: ", line);
         CHECK(doc.count(line) == 1);

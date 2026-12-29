@@ -1,0 +1,96 @@
+# M12.1 acceptance: subscription usage in the status bar. Run through
+# tests/acceptance/m12.1.sh (fixture, scratch HOME, fake sidecar). The script
+# prints the exact usage text each event must give, because the reset times are
+# relative to the run. "The FIRST text" below means that script's FIRST line.
+#
+# Layout these coordinates assume, as in m9.2.steps: 1400x900 window at the screen
+# origin, chat input at about (1180, 800). The status bar is at the bottom. Its
+# usage field is the third field, after the file name and the assistant's state.
+#
+# Preferences is driven as in m7.2.steps: Alt+E, P, then Tab x3 from the key field
+# to the model field, where Return is OK. The fake sidecar waits 3 s before `ready`.
+#
+# Not covered here: a settings restart whose sidecar is missing must also clear
+# the field (spec item 9 names restartSidecar, not only its success path).
+wait 6
+
+# No event yet: the status bar reads "paper.pdf" and "Assistant ready", and the
+# usage field after them is empty. No "Usage:" anywhere.
+shot empty-before-event
+
+click 1180 800
+type FIRST prompt
+key Return
+wait 2
+
+# The usage field reads the FIRST text: 5h 36% with a time about two hours ahead
+# in US Eastern time, a middle dot, and 7d 18% with a date three days ahead. The
+# text is complete, not cut off or ellipsized. The other two fields still read
+# "paper.pdf" and "Assistant ready". The chat shows "Reply to FIRST." and no
+# error or extra line for the rate_limits message.
+shot filled-after-event
+
+click 1180 800
+type SECOND prompt
+key Return
+wait 2
+
+# The usage field reads the SECOND text: 5h 100% and 7d 97% with new reset times.
+# Nothing of the FIRST text is left. This is the widest text of the run and is
+# complete, not cut off or ellipsized.
+shot updated-by-second-event
+
+click 1180 800
+type EXPIRE prompt
+key Return
+wait 2
+
+# The usage field reads the EXPIRE text: 5h 64% and 7d 98%. The 5-hour window
+# resets 20 s after the event, so it is still shown.
+shot before-the-reset
+
+# 20 s to the reset, then at most 60 s to the next timer tick.
+wait 85
+
+# No new event arrived. The timer reformatted the text: it reads the "EXPIRE after
+# the reset" text, "Usage: 7d 98%, resets <date>". The 5h part and the middle dot
+# are gone.
+shot after-the-reset
+
+click 1180 800
+type CRASH prompt
+key Return
+wait 7
+
+# The sidecar exited and was restarted: the chat shows the notice that the agent
+# stopped, and the status bar reads "Assistant ready". The usage field is
+# unchanged: it still reads "Usage: 7d 98%, resets <date>".
+shot kept-after-crash
+
+key alt+e
+wait 1
+key p
+wait 2
+key Tab Tab Tab
+type claude-test-model
+key Return
+wait 1
+
+# The dialog is closed and the status bar reads "Settings changed, sidecar
+# restarted". The usage field is empty: no "Usage:" anywhere.
+shot cleared-by-settings-restart
+
+wait 5
+
+# The restarted sidecar is up: the status bar reads "Assistant ready". The usage
+# field is still empty.
+shot still-empty-when-ready
+
+click 1180 800
+type FIRST again
+key Return
+wait 2
+
+# A new event after the restart fills the field again: it reads the last FIRST
+# line, 5h 36% and 7d 18%.
+shot refilled-after-restart
