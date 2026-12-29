@@ -126,6 +126,11 @@ add_executable(test_reading_position test_reading_position.cpp)
 target_link_libraries(test_reading_position PRIVATE doctest::doctest nlohmann_json::nlohmann_json reader_core)
 add_test(NAME reading_position COMMAND test_reading_position)
 
+add_executable(test_search_open test_search_open.cpp)
+target_compile_definitions(test_search_open PRIVATE TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+target_link_libraries(test_search_open PRIVATE doctest::doctest reader_core)
+add_test(NAME search_open COMMAND test_search_open)
+
 add_executable(test_selection test_selection.cpp)
 target_compile_definitions(test_selection PRIVATE TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 target_link_libraries(test_selection PRIVATE doctest::doctest reader_core)
