@@ -75,6 +75,11 @@ std::string titleFor(const std::string& text)
     return line;
 }
 
+bool isBlank(const std::string& text)
+{
+    return text.find_first_not_of(" \t\r\n\f\v") == std::string::npos;
+}
+
 std::string continuePrompt(const std::vector<ChatMessage>& transcript, const std::string& text)
 {
     if (transcript.empty())
@@ -85,7 +90,10 @@ std::string continuePrompt(const std::vector<ChatMessage>& transcript, const std
                       "Its last messages follow as context.\n\n<earlier_conversation>\n";
     for (std::size_t i = start; i < transcript.size(); ++i) {
         const ChatMessage& message = transcript[i];
-        out += message.role == "assistant" ? "[assistant]\n" : "[user]\n";
+        if (message.role != "assistant")
+            out += "[user]\n";
+        else
+            out += message.incomplete ? "[assistant, incomplete]\n" : "[assistant]\n";
         out += message.text;
         out += "\n\n";
     }
@@ -175,7 +183,7 @@ bool ChatList::addUserMessage(const std::string& id, const std::string& text, st
 }
 
 bool ChatList::addResult(const std::string& id, const std::string& replyText,
-                         const protocol::Result& result, std::string& error)
+                         const protocol::Result& result, std::string& error, bool incomplete)
 {
     ChatInfo* chat = findChat(id);
     if (!chat) {
@@ -188,7 +196,28 @@ bool ChatList::addResult(const std::string& id, const std::string& replyText,
         chat->sessionId = result.sessionId;
     std::string appendError;
     const bool appended =
-        append(id, ChatMessage{"assistant", replyText, now, result.costUsd}, appendError);
+        (incomplete && chatlist::isBlank(replyText))
+        || append(id, ChatMessage{"assistant", replyText, now, result.costUsd, incomplete},
+                  appendError);
+    const bool saved = save(error);
+    if (!appended)
+        error = appendError;
+    return appended && saved;
+}
+
+bool ChatList::addIncompleteReply(const std::string& id, const std::string& text,
+                                  std::string& error)
+{
+    ChatInfo* chat = findChat(id);
+    if (!chat) {
+        error = "unknown chat: " + id;
+        return false;
+    }
+    const std::string now = m_clock();
+    chat->updated = now;
+    std::string appendError;
+    const bool appended =
+        append(id, ChatMessage{"assistant", text, now, std::nullopt, true}, appendError);
     const bool saved = save(error);
     if (!appended)
         error = appendError;

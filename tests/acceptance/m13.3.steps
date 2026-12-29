@@ -1,0 +1,176 @@
+# M13.3 acceptance, run 1 of 3: every way a reply can end without a plain `result`.
+# Run through tests/acceptance/m13.3.sh (fixture, scratch HOME, fake sidecar, and
+# m13.3-check.py for the saved files). Each ending gets its own chat, named after the
+# prompt's first word, which picks the ending in m13.3-fake-sidecar.py. Unless a comment
+# says otherwise the reply streams "First piece of <WORD>, second piece of <WORD>.".
+#
+# Interface choices where the spec is silent (the implementer conforms or files a
+# TEST DISPUTE), for all three steps files and m13.3-check.py:
+#   - The text is saved exactly as streamed, with a blank line where a tool call was,
+#     because finished replies are saved that way.
+#   - A failure notice (red text, "Stopped.") is shown once, when the reply ends, and is
+#     not saved, because the task decided against a saved reason.
+#   - "Incomplete reply" appears only in a view built from the transcript, not at the
+#     moment the reply ends, because spec 8 leaves those notices unchanged.
+#   - A Stop the sidecar never answers, then a quit, saves the text once as well,
+#     because the reply was still running.
+#   - A saved incomplete reply sets the chat's `updated` to the line's own ts.
+#
+# Layout these coordinates assume, as in m9.2.steps: 1400x900 window at the screen
+# origin, chat input at about (1180, 800). Alt+N is New chat. Ctrl+Tab goes to the next
+# chat in the dropdown (newest first), so from a new chat it shows the chat used last;
+# Ctrl+Shift+Tab goes back. Esc in the input is Stop.
+wait 4
+
+# A finished reply first: this chat gets a session, which run 3 fails to resume.
+click 1180 800
+type OKAY base chat
+key Return
+wait 2
+
+# "OKAY base chat", "First piece of OKAY, second piece of OKAY." and the grey cost line
+# "$0.0010 · 10 in · 5 out tokens". No "Incomplete reply", no red text.
+shot finished-reply
+
+key alt+n
+wait 1
+click 1180 800
+type RESULTERR reply
+key Return
+wait 2
+
+# The notice at the moment the reply fails is unchanged: the prompt, "First piece of
+# RESULTERR, second piece of RESULTERR.", then the red "Error: error_max_turns: the reply
+# hit the turn limit". No "Incomplete reply" line yet.
+shot result-error-notice
+
+key alt+n
+wait 1
+key ctrl+Tab
+wait 1
+
+# Back in the RESULTERR chat, now shown from its transcript: the prompt, the same reply
+# text, and under it a grey "Incomplete reply". No cost line and no red error.
+shot result-error-reloaded
+
+key ctrl+shift+Tab
+wait 1
+click 1180 800
+type PROCESSERR reply
+key Return
+wait 2
+
+# The reply text, the red "Agent stopped, restarting..." and the grey "The chat was
+# reopened. Send your message again.". No "Incomplete reply" line.
+shot process-error-notice
+
+key alt+n
+wait 1
+click 1180 800
+type EXIT reply
+key Return
+wait 4
+
+# The sidecar exited and was restarted: the reply text, the red "Agent stopped,
+# restarting... (...)" and the grey "Send your message again.". The status bar reads
+# "Assistant ready". No "Incomplete reply" line.
+shot sidecar-exit-notice
+
+key alt+n
+wait 1
+click 1180 800
+type STOPERR reply
+key Return
+wait 2
+key Escape
+wait 1
+
+# Stopped, answered with `error` interrupted: the reply text, then the grey "Stopped.".
+# No "Incomplete reply" line. Send is enabled, Stop is disabled.
+shot stopped-notice
+
+key alt+n
+wait 1
+click 1180 800
+type STOPRESULT reply
+key Return
+wait 2
+key Escape
+wait 1
+
+# Stopped, answered with `result`: looks the same as the shot before, with "STOPRESULT"
+# in the text: "Stopped." and no cost line.
+shot stopped-with-result-notice
+
+key alt+n
+wait 1
+key ctrl+Tab
+wait 1
+
+# The STOPRESULT chat from its transcript: the reply text, the grey "Incomplete reply",
+# and below that line the grey cost line "$0.0010". In this order.
+shot stopped-with-result-reloaded
+
+key ctrl+shift+Tab
+wait 1
+
+# Two events end this reply: `error` process, then the sidecar's exit.
+click 1180 800
+type PROCEXIT reply
+key Return
+wait 6
+key alt+n
+wait 1
+click 1180 800
+type TOOLERR reply
+key Return
+wait 2
+key alt+n
+wait 1
+key ctrl+Tab
+wait 1
+
+# The TOOLERR chat from its transcript: two paragraphs, "First piece of TOOLERR," and
+# "second piece of TOOLERR.", then "Incomplete reply". No tool line between them.
+shot tool-error-reloaded
+
+key ctrl+shift+Tab
+wait 1
+click 1180 800
+type RATEERR reply
+key Return
+wait 2
+key alt+n
+wait 1
+click 1180 800
+type EARLYERR reply
+key Return
+wait 2
+key alt+n
+wait 1
+key ctrl+Tab
+wait 1
+
+# The EARLYERR chat, which failed before any text, from its transcript: only the
+# prompt. No reply and no "Incomplete reply".
+shot early-error-reloaded
+
+key ctrl+shift+Tab
+wait 1
+click 1180 800
+type BLANKERR reply
+key Return
+wait 2
+key alt+n
+wait 1
+click 1180 800
+type AUTHERR reply
+key Return
+wait 2
+
+# The reply text, the red "API key rejected: the key is not valid", and the key banner in
+# place of the input. No "Incomplete reply" line.
+shot auth-error-notice
+
+key ctrl+q
+wait 3

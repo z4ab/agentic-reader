@@ -410,6 +410,9 @@ bool Project::appendMessage(const std::string& chatId, const ChatMessage& messag
     if (message.costUsd) {
         line["cost_usd"] = *message.costUsd;
     }
+    if (message.incomplete) {
+        line["incomplete"] = true;
+    }
 
     // A plain append, so the cost of a message does not grow with the
     // transcript. A crash can leave a torn last line, which transcript()
@@ -481,6 +484,10 @@ std::vector<ChatMessage> Project::transcript(const std::string& chatId) const
             message.ts = j.value("ts", "");
             if (j.contains("cost_usd") && !j["cost_usd"].is_null()) {
                 message.costUsd = j["cost_usd"].get<double>();
+            }
+            // Any other value than a boolean must not lose the message.
+            if (const auto it = j.find("incomplete"); it != j.end() && it->is_boolean()) {
+                message.incomplete = it->get<bool>();
             }
             messages.push_back(std::move(message));
         } catch (const json::exception&) {

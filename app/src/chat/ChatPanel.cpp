@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cinttypes>
 #include <cstdio>
+#include <utility>
 #include <variant>
 
 namespace
@@ -193,6 +194,8 @@ std::string transcriptHtml(const std::vector<ChatMessage>& messages)
             html += userHtml(message.text);
         } else if (message.role == "assistant") {
             html += markdown::toHtml(message.text);
+            if (message.incomplete)
+                html += greyHtml("Incomplete reply");
             if (message.costUsd)
                 html += costHtml(*message.costUsd);
         }
@@ -606,10 +609,11 @@ void ChatPanel::onResult(const protocol::Result& result)
     m_continuations.erase(result.chatId);
     if (result.chatId != m_chatId || !m_running || !m_chats)
         return;
-    std::string error;
-    if (!m_chats->addResult(m_chatId, m_replyText, result, error))
-        noteSaveError(error);
     // A reply the user stopped may still end with `result` after the interrupt.
+    std::string error;
+    if (!m_chats->addResult(m_chatId, m_replyText, result, error, m_stopRequested))
+        noteSaveError(error);
+    m_replyText.clear(); // saved, so endReply() does not save it again
     endReply(m_stopRequested ? greyHtml("Stopped.") : resultFooter(result));
     refreshChatList();
 }
@@ -848,9 +852,13 @@ void ChatPanel::endReply(const std::string& trailerHtml)
     m_historyHtml += m_replyHtml + markdown::toHtml(m_reply) + trailerHtml;
     m_replyHtml.clear();
     m_reply.clear();
-    m_replyText.clear();
+    const std::string unsaved = std::exchange(m_replyText, {});
     m_running = false;
     m_stopRequested = false;
+    std::string error;
+    if (m_chats && !chatlist::isBlank(unsaved)
+        && !m_chats->addIncompleteReply(m_chatId, unsaved, error))
+        noteSaveError(error);
     updateButtons();
     render();
 }
