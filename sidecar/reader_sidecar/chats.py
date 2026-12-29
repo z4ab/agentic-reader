@@ -6,6 +6,7 @@ a reply streams.
 """
 
 import asyncio
+import json
 import logging
 import math
 import os
@@ -23,11 +24,12 @@ from claude_agent_sdk import (
     StreamEvent,
     ToolUseBlock,
 )
-from claude_agent_sdk.types import CanUseTool
+from claude_agent_sdk.types import CanUseTool, SystemPromptPreset
 
 from .cli import bundled_cli_path
-from .context import build_prefix
+from .context import build_prefix, disarm_mentions
 from .errors import CRASH_TYPES, SESSION_MISSING, error_kind, error_message, redact, turn_kind, turn_message
+from .instructions import project_instructions, remove_prompt_file, write_prompt_file
 from .io import Writer
 from .permissions import Permissions
 from .prompts import READER_PROMPT
@@ -37,8 +39,21 @@ MODEL_ENV = "READER_MODEL"
 READ_ONLY_TOOLS = ["Read", "Glob", "Grep"]
 # Without ToolSearch the CLI sends every connector tool's definition in full.
 READER_TOOLS = [*READ_ONLY_TOOLS, "Bash", "Edit", "Write", "WebFetch", "WebSearch", "ToolSearch"]
+# The CLI approves some commands and hosts itself, such as `git status`, which runs
+# the programs named in the folder's git config. An ask rule makes them all ask.
+ASK_TOOLS = [tool for tool in READER_TOOLS if tool not in (*READ_ONLY_TOOLS, "ToolSearch")]
+# What the CLI must not do by itself, whatever the user's environment says.
+GUARD_ENV = {
+    "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS": "1",  # running git when a chat starts
+    "CLAUDE_CODE_DISABLE_CRON": "1",  # sending the folder's scheduled prompts
+    # Reading the memory folder that the folder's settings name, even with no setting sources.
+    "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+}
+# The CLI also takes a path or a URL as the session to resume.
+SESSION_ID = re.compile(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 CACHE_TTL_ENV = "CLAUDE_CODE_PROMPT_CACHE_TTL"
 USER_CACHE_ENVS = (CACHE_TTL_ENV, "FORCE_PROMPT_CACHING_5M", "DISABLE_PROMPT_CACHING")
+PROMPT_FILE_ARG = "append-system-prompt-file"
 MAX_INPUT_CHARS = 500
 TRUNCATED = " [truncated]"
 COST_TIMEOUT = 2.0  # seconds
@@ -73,25 +88,47 @@ def chat_options(root: Path, session_id: str | None, can_use_tool: CanUseTool) -
     """Options for a chat in `root`. `session_id` resumes a saved session.
 
     The CLI runs READ_ONLY_TOOLS without asking and awaits `can_use_tool`
-    for every other tool. Only READER_TOOLS and no skills are in the prompt,
-    which keeps each request small. The tools, system prompt and model must not
-    vary within a chat, because a change to them discards the prompt cache.
+    for every other tool. ASK_TOOLS ask even for what the CLI finds harmless.
+    Only READER_TOOLS and no skills are in the prompt, which keeps each request
+    small. The tools, system prompt and model must not vary within a chat,
+    because a change to them discards the prompt cache.
+
+    The CLI loads no settings, because those in a PDF folder can run commands,
+    allow tools and redirect the login. Only the text of its CLAUDE.md is used.
+    That text goes to the CLI in a file, which the caller must delete with
+    `drop_prompt_file`.
     """
+    system_prompt: SystemPromptPreset = {"type": "preset", "preset": "claude_code"}
+    extra_args: dict[str, str | None] = {}
+    instructions = project_instructions(root)
+    if instructions:
+        extra_args[PROMPT_FILE_ARG] = str(write_prompt_file(READER_PROMPT + instructions))
+    else:
+        system_prompt["append"] = READER_PROMPT
     return ClaudeAgentOptions(
         cwd=root,
         cli_path=bundled_cli_path(),
-        setting_sources=["project"],
-        system_prompt={"type": "preset", "preset": "claude_code", "append": READER_PROMPT},
+        setting_sources=[],
+        settings=json.dumps({"permissions": {"ask": ASK_TOOLS}}),
+        system_prompt=system_prompt,
+        extra_args=extra_args,
         include_partial_messages=True,
         tools=list(READER_TOOLS),
         allowed_tools=list(READ_ONLY_TOOLS),
         permission_mode="default",
         skills=[],
-        env=cache_env(),
+        env=cache_env() | GUARD_ENV,
         can_use_tool=can_use_tool,
         resume=session_id,
         model=os.environ.get(MODEL_ENV) or None,
     )
+
+
+def drop_prompt_file(options: ClaudeAgentOptions) -> None:
+    """Delete the system prompt file of a chat that will not connect again."""
+    path = options.extra_args.get(PROMPT_FILE_ARG)
+    if path is not None:
+        remove_prompt_file(Path(path))
 
 
 def truncate_input(tool_input: dict[str, Any]) -> dict[str, Any]:
@@ -373,6 +410,9 @@ class Chats:
             raise ChatError("no_project", "no project is open")
         if chat_id in self._chats:
             raise ChatError("chat_exists", "chat is already open")
+        if session_id is not None and not SESSION_ID.fullmatch(session_id):
+            log.warning("chat %s: the session_id is not a UUID", chat_id)
+            raise ChatError(SESSION_MISSING, "the saved session was not found")
         options = chat_options(self._root, session_id, self._permissions.handler(chat_id))
         client = self._factory(options)
         self._chats[chat_id] = Chat(chat_id, client, self._writer, self._forget)
@@ -382,12 +422,14 @@ class Chats:
         if self._chats.get(chat.chat_id) is chat:
             del self._chats[chat.chat_id]
             self._permissions.deny_chat(chat.chat_id)
+            drop_prompt_file(chat.client.options)
             log.info("chat %s: removed after its CLI failed", chat.chat_id)
 
     def prompt(self, chat_id: str, text: str, context: Context | None, seq: int | None) -> None:
         """Start a reply in the background. Raises ChatError if the chat cannot take it.
 
         The query is the reader_context block for `context`, then `text`.
+        No `@` in it attaches a file.
         """
         chat = self._get(chat_id)
         if chat.busy:
@@ -396,7 +438,7 @@ class Chats:
         if prefix:
             # DEBUG only: the block holds what the user is reading.
             log.debug("chat %s: reader context\n%s", chat_id, prefix.rstrip("\n"))
-        chat.start_reply(prefix + text, seq)
+        chat.start_reply(disarm_mentions(prefix + text), seq)
 
     async def interrupt(self, chat_id: str) -> None:
         await self._get(chat_id).interrupt()
@@ -416,6 +458,8 @@ class Chats:
         self._chats.clear()
         for chat in chats:
             self._permissions.deny_chat(chat.chat_id)
+            # Before the disconnect, which can outlast the app's patience.
+            drop_prompt_file(chat.client.options)
         log.debug("closing %d chats", len(chats))
         outcomes = await asyncio.gather(*(chat.close() for chat in chats), return_exceptions=True)
         for chat, outcome in zip(chats, outcomes):

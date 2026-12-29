@@ -74,7 +74,7 @@ Starts a chat. The sidecar answers with `chat_started` whose `session_id` is `nu
 
 ### `resume_chat`
 
-Reopens a saved chat. The sidecar answers with `chat_started` carrying the same `session_id`.
+Reopens a saved chat. The sidecar answers with `chat_started` carrying the same `session_id`. A `session_id` that is not a UUID gets an `error` of kind `session_missing` instead, and no chat opens.
 
 | field | type | meaning |
 |---|---|---|
