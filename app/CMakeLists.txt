@@ -24,6 +24,7 @@ add_library(reader_core STATIC
     src/chat/ToolFormat.cpp
     src/chat/UsageFormat.cpp
     src/pdf/FindBar.cpp
+    src/pdf/HighlightShape.cpp
     src/pdf/LayoutDetect.cpp
     src/pdf/OpenPdf.cpp
     src/pdf/PageCache.cpp
@@ -36,6 +37,7 @@ add_library(reader_core STATIC
     src/pdf/TextLayer.cpp
     src/pdf/ViewNav.cpp
     src/project/DownloadDialog.cpp
+    src/project/Highlights.cpp
     src/project/Instructions.cpp
     src/project/InstructionsDialog.cpp
     src/project/LinkDownload.cpp
