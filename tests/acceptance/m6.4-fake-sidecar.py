@@ -5,8 +5,8 @@ Speaks sidecar/PROTOCOL.md over stdin/stdout and behaves like the real
 sidecar where M6.4 depends on it: chat ids are per process (a restarted
 sidecar has no open chats), a second new_chat/resume_chat for an open chat_id
 gets `chat_exists`, and a resume of a session that cannot be resumed is
-accepted with `chat_started` and fails at the first prompt, the way the
-Claude CLI fails ("No conversation found with session ID ...").
+accepted with `chat_started` and fails at the first prompt with
+`session_missing` (M13.5), as the CLI finds the session gone only then.
 
   start         writes `ready` (version "fake-m6.4").
   open_project  remembers the path. A different path closes every chat. No
@@ -20,8 +20,8 @@ Claude CLI fails ("No conversation found with session ID ...").
   prompt        `error` unknown_chat for a chat that is not open. Otherwise,
                 first match wins, by the end of the prompt's text:
     chat resumed from a "sess-doomed-" session:
-                  `error` kind process, "No conversation found with session
-                  ID: <session_id>". The chat is closed.
+                  `error` kind session_missing, "the saved session was not
+                  found". The chat is closed.
     "#crash"      one text_delta ("Working on it"), then the process exits
                   with status 3, like a crashed sidecar.
     "#fail"       one text_delta ("Checking the document... "), then `error`
@@ -170,8 +170,7 @@ def main():
                 continue
             if chat.doomed and chat.resumed:
                 del chats[chat_id]
-                send_error(chat_id, "process",
-                           f"No conversation found with session ID: {chat.session_id}", seq)
+                send_error(chat_id, "session_missing", "the saved session was not found", seq)
                 continue
             stripped = text.rstrip()
             if stripped.endswith("#crash"):

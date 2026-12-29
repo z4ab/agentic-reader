@@ -1,0 +1,267 @@
+# M13.5 acceptance, run 2 of 3: after a restart, the first prompt of each saved chat
+# fails in another way. Run through tests/acceptance/m13.5.sh after run 1. Choices and
+# layout are in m13.5.steps.
+#
+# The oldest chat is picked as in m6.4-restart.steps: a click on the dropdown, Escape,
+# End. It becomes the newest with its first message, so each End picks the next one.
+wait 4
+
+# 1. A crash on the first prompt after the restart.
+click 1040 90
+wait 1
+key Escape
+wait 1
+key End
+wait 2
+click 1180 800
+type PROCESS1 after restart
+key Return
+wait 3
+
+# The dropdown reads "PROCESS1 fresh chat" without "(cannot resume)". The view ends with
+# the prompt, the partial reply, the red "Agent stopped, restarting..." and the grey "The
+# chat was reopened. Press Retry to send your message again.". No "This chat cannot
+# resume". Retry shows, "Continue in new chat" does not. Send enabled.
+shot process-notice
+
+# Turn the page. Retry must still send the page of the first attempt (the check).
+click 500 450
+key Next Next Next
+wait 1
+click 1010 850
+wait 3
+
+# Retry succeeded: the prompt again, the whole reply and the cost line. No Retry button,
+# no "(cannot resume)".
+shot process-retried
+
+# 2. The sidecar exits on the first prompt.
+click 1040 90
+wait 1
+key Escape
+wait 1
+key End
+wait 2
+click 1180 800
+type EXIT1 after restart
+key Return
+wait 6
+
+# The dropdown reads "OKAY exit base" without "(cannot resume)". The view ends with the
+# partial reply, the red "Agent stopped, restarting... (...)" and the grey "Press Retry to
+# send your message again.". Retry shows, "Continue in new chat" does not. The status bar
+# reads "Assistant ready".
+shot exit-notice
+
+click 1010 850
+wait 3
+
+# Retry succeeded in the restarted sidecar: the prompt again, the whole reply, the cost
+# line. No Retry button.
+shot exit-retried
+
+# 3. Error kinds that are neither a crash nor a lost session.
+click 1040 90
+wait 1
+key Escape
+wait 1
+key End
+wait 2
+click 1180 800
+type RESULT1 after restart
+key Return
+wait 2
+
+# `result` on the first prompt: the partial reply and the red "Error: reply ended with an
+# error: max_turns". The dropdown reads "OKAY result base" without "(cannot resume)". No
+# "This chat cannot resume", no "reopened" line, neither Retry nor "Continue in new chat".
+shot result-notice
+
+click 1180 800
+type INTERNAL1 after that
+key Return
+wait 2
+click 1180 800
+type OKAY after errors
+key Return
+wait 2
+
+# Under the RESULT1 exchange: "INTERNAL1 after that" with the red "Error: reply failed:
+# RuntimeError", then "OKAY after errors" with a whole reply and its cost line. No
+# "(cannot resume)", no Retry, no "Continue in new chat".
+shot reply-after-errors
+
+# 4. `result` after which the CLI is gone: the next prompt gets `unknown_chat`.
+click 1040 90
+wait 1
+key Escape
+wait 1
+key End
+wait 2
+click 1180 800
+type DROP1 after restart
+key Return
+wait 2
+click 1180 800
+type OKAY after drop
+key Return
+wait 2
+
+# Under "OKAY after drop" no reply, the red "Error: chat is not open" and the grey "The
+# chat was reopened. Press Retry to send your message again.". Retry shows, "Continue in
+# new chat" does not. The dropdown reads "OKAY drop base" without "(cannot resume)".
+shot unknown-chat-notice
+
+click 1010 850
+wait 3
+
+# Retry succeeded: "OKAY after drop" again with its reply and cost line. No Retry button.
+shot unknown-chat-retried
+
+# 5. Two crashes in a row.
+click 1040 90
+wait 1
+key Escape
+wait 1
+key End
+wait 2
+click 1180 800
+type PROCESS2 two crashes
+key Return
+wait 3
+click 1010 850
+wait 3
+
+# The second crash in a row. The button row holds "Retry", right of it "Continue in new
+# chat", and Send and Stop at the right end. No button is cut off or covers another. The
+# dropdown reads "OKAY twice base" without "(cannot resume)", and the view has no "This
+# chat cannot resume".
+shot two-crashes
+
+click 1010 850
+wait 3
+
+# Retry succeeded the third time: the whole reply and the cost line. Both buttons are gone.
+shot two-crashes-retried
+
+click 1180 800
+type PROCESS1 after success
+key Return
+wait 3
+
+# The success reset the count: Retry shows, "Continue in new chat" does not.
+shot count-reset
+
+key alt+n
+wait 2
+
+# An empty new chat. The button row has no Retry and no "Continue in new chat".
+shot other-chat-no-retry
+
+key ctrl+Tab
+wait 2
+
+# Back in "OKAY twice base", shown from its transcript, ending with "PROCESS1 after
+# success", its partial reply and the grey "Incomplete reply". No "(cannot resume)", no
+# Retry, no "Continue in new chat".
+shot switched-back-no-retry
+
+click 1180 800
+type EXIT1 after switch
+key Return
+wait 7
+
+# The second failure in a row, a sidecar exit after a `process` error, with a chat switch
+# between them: Retry and "Continue in new chat" both show, no "(cannot resume)".
+shot process-then-exit
+
+key alt+c
+wait 1
+
+# Alt+C opens the Chat menu (New Chat, Focus Chat Input, ...), also while "Continue in new
+# chat" shows. The chat pane is unchanged.
+shot chat-menu
+
+key Escape
+wait 1
+key Escape
+wait 1
+key alt+o
+wait 2
+
+# Alt+O pressed "Continue in new chat": a new chat is selected, whose view holds only the
+# grey "Continued from "OKAY twice base". Your first message here goes with its last 12
+# messages as context.". No Retry, no "Continue in new chat".
+shot continued-after-crashes
+
+click 1180 800
+type OKAY continued
+key Return
+wait 2
+key ctrl+Tab
+wait 2
+click 1180 800
+type OKAY still usable
+key Return
+wait 2
+
+# The old chat works on: the dropdown reads "OKAY twice base", its old name without
+# "(cannot resume)", and the view ends with "OKAY still usable", its reply and its cost
+# line. No Retry, no "Continue in new chat".
+shot old-chat-still-usable
+
+# 6. The session is gone, in a chat that had a reply in this sidecar.
+click 1040 90
+wait 1
+key Escape
+wait 1
+key End
+wait 2
+click 1180 800
+type OKAY gone reply
+key Return
+wait 2
+click 1180 800
+type GONE now
+key Return
+wait 2
+
+# The dropdown reads "OKAY gone base (cannot resume)" (the end may be cut off). Under
+# "GONE now" the red "This chat cannot resume: the saved session was not found" and the
+# grey line that names Continue in new chat. Only "Continue in new chat" shows, at the
+# left end of the button row, no Retry.
+shot session-missing
+
+key alt+o
+wait 2
+click 1180 800
+type OKAY gone continued
+key Return
+wait 2
+
+# The new chat after Alt+O: "OKAY gone continued", its reply and its cost line. No
+# "Continue in new chat" button.
+shot continued-after-missing
+
+# 7. A crash, and Retry finds the session gone.
+click 1040 90
+wait 1
+key Escape
+wait 1
+key End
+wait 2
+click 1180 800
+type LOST1 crash then gone
+key Return
+wait 3
+click 1010 850
+wait 3
+
+# The first attempt has its partial reply and crash notice. Under the second attempt the
+# red "This chat cannot resume: the saved session was not found". The dropdown reads
+# "OKAY last base (cannot resume)" (the end may be cut off). Only "Continue in new chat"
+# shows, no Retry.
+shot retry-found-no-session
+
+key ctrl+q
+wait 4

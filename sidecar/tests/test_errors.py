@@ -46,7 +46,14 @@ implementation must follow these conventions.
    client. Other failures (`internal`) keep the chat, as
    test_chat_edges.py already expects.
 
-7. Carried notes. PROTOCOL.md names every error kind in its `error` section.
+7. M13.5: `session_missing` means the CLI reported "No conversation found
+   with session ID". It is recognised in a ResultError or ProcessError, and in
+   the `errors` of an error ResultMessage, and always closes the chat as in 6,
+   also when no exception was raised. Its message is exactly SESSION_GONE, so
+   it quotes no SDK text and no session id. The phrase anywhere else, such as
+   in a successful result that quotes it, means nothing.
+
+8. Carried notes. PROTOCOL.md names every error kind in its `error` section.
    With stdout closed and stdin open, the console script exits without a
    SIGABRT and without "Fatal Python error" on stderr. Its exit code is not
    tested.
@@ -55,6 +62,7 @@ Not covered here: the live check with ANTHROPIC_API_KEY=bad, the live_smoke.py
 pass-through option, and nested tool input truncation.
 """
 
+import asyncio
 import contextlib
 import json
 import os
@@ -97,6 +105,11 @@ RATE_TEXT = (
     'API Error: 429 {"type":"error","error":{"type":"rate_limit_error",'
     '"message":"Number of request tokens has exceeded your per-minute rate limit"}}'
 )
+
+
+MISSING_ID = "0b7c1d2e-9f3a-4c5b-8d6e-7f8091a2b3c4"
+MISSING_TEXT = f"No conversation found with session ID: {MISSING_ID}"
+SESSION_GONE = "the saved session was not found"
 
 
 # SDK failures
@@ -153,6 +166,15 @@ def rate_process_error() -> ProcessError:
     return ProcessError("Command failed with exit code 1", exit_code=1, stderr=RATE_TEXT)
 
 
+def missing_result_error() -> ResultError:
+    """As the bundled CLI 2.1.292 fails a resume of an unknown session."""
+    return result_error(subtype="error_during_execution", terminal_reason=None, errors=[MISSING_TEXT])
+
+
+def missing_process_error() -> ProcessError:
+    return ProcessError("Command failed with exit code 1", exit_code=1, stderr=MISSING_TEXT)
+
+
 # Turns that report a failure without raising
 
 
@@ -181,6 +203,23 @@ def auth_turn(text: str = AUTH_TEXT) -> list[Any]:
             session_id=SESSION,
         ),
         error_result(401, text),
+    ]
+
+
+def execution_error_turn(*texts: str) -> list[Any]:
+    """An error result whose `errors` are `texts`, with no exception."""
+    return [
+        ResultMessage(
+            subtype="error_during_execution",
+            duration_ms=300,
+            duration_api_ms=0,
+            is_error=True,
+            num_turns=0,
+            session_id=SESSION,
+            total_cost_usd=0.0,
+            usage={},
+            errors=list(texts),
+        )
     ]
 
 
@@ -264,6 +303,20 @@ async def failed_reply(sc: Sidecar, project: Path, where: str, exc: Exception, s
         pytest.param(auth_process_error(), "auth", id="auth_process_error"),
         pytest.param(rate_result_error(), "rate_limit", id="rate_result_error"),
         pytest.param(rate_process_error(), "rate_limit", id="rate_process_error"),
+        pytest.param(missing_result_error(), "session_missing", id="missing_result_error"),
+        pytest.param(missing_process_error(), "session_missing", id="missing_process_error"),
+        pytest.param(ProcessError(MISSING_TEXT, exit_code=1), "session_missing", id="missing_process_error_text"),
+        pytest.param(
+            result_error(subtype="error_during_execution", errors=["first problem", MISSING_TEXT]),
+            "session_missing",
+            id="missing_second_error",
+        ),
+        pytest.param(
+            result_error(subtype="error_during_execution", errors=["No conversation found"]),
+            "result",
+            id="part_of_the_phrase",
+        ),
+        pytest.param(RuntimeError(MISSING_TEXT), "internal", id="phrase_in_other_exception"),
         pytest.param(RuntimeError("boom"), "internal", id="runtime_error"),
         pytest.param(CLIJSONDecodeError("{not json", ValueError("bad")), "internal", id="json_decode"),
     ],
@@ -296,6 +349,8 @@ def test_error_kind(exc, kind):
         pytest.param("receive", auth_process_error, "auth", id="auth_process"),
         pytest.param("receive", rate_result_error, "rate_limit", id="rate_limit_result"),
         pytest.param("query", rate_process_error, "rate_limit", id="rate_limit_process"),
+        pytest.param("connect", missing_process_error, "session_missing", id="session_missing_at_connect"),
+        pytest.param("receive", missing_result_error, "session_missing", id="session_missing_result"),
         pytest.param("receive", lambda: RuntimeError("boom"), "internal", id="internal"),
     ],
 )
@@ -352,6 +407,87 @@ async def test_rate_limit_warning_is_not_an_error(project):
         await sc.ask("c1", seq=9)
         assert errors(sc, "c1") == []
         assert [m["text"] for m in sc.replies("c1") if m["type"] == "text_delta"] == ["Fine."]
+
+
+# 3b. A session that is gone (M13.5)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "make", [missing_result_error, missing_process_error], ids=["result_error", "process_error"]
+)
+async def test_missing_session_message_is_fixed(project, make):
+    async with Sidecar() as sc:
+        error = await failed_reply(sc, project, "receive", make())
+        assert (error["kind"], error["message"]) == ("session_missing", SESSION_GONE)
+        assert MISSING_ID not in sc.out.getvalue().decode("utf-8")
+
+
+@pytest.mark.asyncio
+async def test_missing_session_in_an_error_result_closes_the_chat(project):
+    async with Sidecar(execution_error_turn("first problem", MISSING_TEXT)) as sc:
+        sc.open(project)
+        old = await sc.resume_chat("c1", MISSING_ID)
+        sc.prompt("c1", seq=7)
+        await sc.wait_for("error", "c1")
+        assert sc.replies("c1") == [
+            {"type": "error", "chat_id": "c1", "kind": "session_missing", "message": SESSION_GONE, "seq": 7}
+        ]
+
+        # Closed at once, as after an exception, and the CLI is not left running.
+        sc.prompt("c1", seq=8)
+        await sc.wait_for("error", "c1", 2)
+        later = errors(sc, "c1")[1]
+        assert (later["kind"], later["seq"]) == ("unknown_chat", 8)
+        for _ in range(100):
+            if old.disconnects:
+                break
+            await asyncio.sleep(0.01)
+        assert old.disconnects == 1
+
+        # The same chat_id can be opened again, resumed or new.
+        sc.factory.turns = [short_turn("Fresh start.")]
+        client = await sc.new_chat("c1", seq=9)
+        assert client is not old
+        await sc.ask("c1", seq=10)
+        assert [m["text"] for m in sc.replies("c1") if m["type"] == "text_delta"] == ["Fresh start."]
+
+
+@pytest.mark.asyncio
+async def test_missing_session_closes_only_its_own_chat(project):
+    async with Sidecar(execution_error_turn(MISSING_TEXT)) as sc:
+        sc.open(project)
+        await sc.resume_chat("c1", MISSING_ID)
+        sc.factory.turns = [short_turn("Still here.")]
+        await sc.new_chat("c2")
+        sc.prompt("c1", seq=3)
+        await sc.wait_for("error", "c1")
+        await sc.ask("c2", seq=4)
+        assert errors(sc, "c2") == []
+
+
+@pytest.mark.asyncio
+async def test_other_error_result_keeps_the_chat_open(project):
+    turns = [execution_error_turn("Reached maximum number of turns (8)"), short_turn("Next.")]
+    async with Sidecar(*turns) as sc:
+        sc.open(project)
+        await sc.resume_chat("c1", SESSION)
+        sc.prompt("c1", seq=7)
+        await sc.wait_for("error", "c1")
+        assert [e["kind"] for e in errors(sc, "c1")] == ["result"]
+        await sc.ask("c1", seq=8)
+        assert len(errors(sc, "c1")) == 1
+
+
+@pytest.mark.asyncio
+async def test_successful_result_that_quotes_the_phrase_is_a_result(project):
+    [text, *_, done] = short_turn(MISSING_TEXT)
+    done.result = MISSING_TEXT
+    async with Sidecar([text, done]) as sc:
+        sc.open(project)
+        await sc.new_chat("c1")
+        await sc.ask("c1", seq=7)
+        assert errors(sc, "c1") == []
 
 
 # 4. No secrets in error messages
@@ -431,6 +567,7 @@ CRASHES = [
     pytest.param("receive", lambda: ProcessError("Command failed", exit_code=1, stderr="segfault"), id="process"),
     pytest.param("receive", max_turns_error, id="result"),
     pytest.param("receive", auth_result_error, id="auth"),
+    pytest.param("receive", missing_result_error, id="session_missing"),
 ]
 
 
@@ -479,6 +616,7 @@ def test_protocol_doc_lists_every_error_kind():
         "result",
         "auth",
         "rate_limit",
+        "session_missing",
     ]
     missing = [kind for kind in kinds if f"`{kind}`" not in section]
     assert missing == []

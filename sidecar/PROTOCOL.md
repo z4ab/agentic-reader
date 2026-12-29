@@ -232,11 +232,12 @@ Error kinds:
 - `protocol`: the line is not a valid app message.
 - `no_project`: `new_chat` or `resume_chat` before any `open_project`.
 - `chat_exists`: `new_chat` or `resume_chat` with a `chat_id` that is already open.
-- `unknown_chat`: the `chat_id` is not open. A chat closes when another project opens or when its CLI process fails.
+- `unknown_chat`: the `chat_id` is not open. A chat closes when another project opens, when its CLI process fails or when its saved session is gone.
 - `busy`: a `prompt` while the chat's reply is still running.
 - `interrupted`: the reply stopped after an `interrupt`.
 - `cli_missing`: the agent CLI was not found. The chat is closed.
 - `process`: the agent CLI process failed or could not be reached. The chat is closed.
+- `session_missing`: the CLI found no saved session for the `session_id` of `resume_chat`. The chat is closed, and resuming the session again fails the same way.
 - `result`: the reply ended with an error result, such as hitting the turn limit. `message` names its `terminal_reason`. If the CLI process exited, the chat is closed.
 - `auth`: the API key is missing or invalid. Like `rate_limit`, also sent in place of `result` when the CLI rejected the request and the reply sent no `text_delta` or `tool_use`.
 - `rate_limit`: the API rate limit was reached. Also sent in place of `result` when the CLI rejected the request for its rate limit and the reply sent no `text_delta` or `tool_use`.

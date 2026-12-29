@@ -25,6 +25,7 @@ target_link_libraries(test_citations PRIVATE doctest::doctest reader_core)
 add_test(NAME citations COMMAND test_citations)
 
 add_executable(test_error_ux test_error_ux.cpp)
+target_compile_definitions(test_error_ux PRIVATE PROTOCOL_MD_PATH="${PROJECT_SOURCE_DIR}/sidecar/PROTOCOL.md")
 target_link_libraries(test_error_ux PRIVATE doctest::doctest reader_core)
 add_test(NAME error_ux COMMAND test_error_ux)
 

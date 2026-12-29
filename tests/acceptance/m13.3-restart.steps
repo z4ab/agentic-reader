@@ -27,14 +27,14 @@ wait 1
 key End
 wait 2
 click 1180 800
-type PROCESSERR on resume
+type MISSINGERR on resume
 key Return
 wait 2
 
 # The resume of the first chat failed after some text: "OKAY base chat" with its reply
-# and "$0.0010", "PROCESSERR on resume", "First piece of PROCESSERR, second piece of
-# PROCESSERR.", then the red "This chat cannot resume: the agent process failed" and the
-# "Continue in new chat" button. No "Incomplete reply" line yet.
+# and "$0.0010", "MISSINGERR on resume", "First piece of MISSINGERR, second piece of
+# MISSINGERR.", then the red "This chat cannot resume: the saved session was not found"
+# and the "Continue in new chat" button. No "Incomplete reply" line yet.
 shot resume-failed-notice
 
 key alt+n
@@ -42,12 +42,12 @@ wait 1
 key ctrl+Tab
 wait 1
 
-# The same chat from its transcript: now "Incomplete reply" stands under the PROCESSERR
+# The same chat from its transcript: now "Incomplete reply" stands under the MISSINGERR
 # text, above the red "This chat cannot resume" notice. The first reply has only its
 # "$0.0010" line.
 shot resume-failed-reloaded
 
-# Continue in new chat, clicked because Alt+C opens the Chat menu.
+# Continue in new chat.
 click 1073 855
 wait 1
 click 1180 800

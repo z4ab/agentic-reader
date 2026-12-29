@@ -35,8 +35,9 @@ class wxTimerEvent;
 // first, with New chat, Rename and Delete), the message view, input, Send and
 // Stop, with the context chip above the input. A SetupBanner takes the place
 // of the chip and the input on first run and after the API key was rejected.
-// A rate limit adds a Retry button, a chat that cannot resume a "Continue in
-// new chat" button.
+// A rate limit, a crash or a prompt to a closed chat adds a Retry button. Two
+// crashes in a row also add "Continue in new chat", which stands alone in a
+// chat that cannot resume.
 //
 // Chats and their transcripts are kept by a ChatList: in the project's
 // .reader/ for a saved project, in memory for an unsaved one. Selecting a
@@ -94,8 +95,8 @@ public:
 
     void onSidecarMessage(const protocol::Outbound& msg);
 
-    // The sidecar exited. Ends a running reply with a notice and reopens the
-    // selected chat in the restarted sidecar.
+    // The sidecar exited. Ends a running reply with a notice and Retry, and
+    // reopens the selected chat in the restarted sidecar.
     void onSidecarDown(const wxString& reason);
 
     // The owner is about to restart the sidecar on purpose, or to quit.
@@ -130,6 +131,14 @@ private:
     // value: Retry passes m_retryText, which this clears.
     void startReply(std::string text, std::optional<protocol::Context> context);
     void retry();
+    // Offers Retry for the running reply's prompt. `crashed` counts towards
+    // the crashes in a row.
+    void offerRetry(bool crashed);
+    // True while Retry is offered for the last reply.
+    bool canRetry() const;
+    // True while "Continue in new chat" is offered: the chat cannot resume, or
+    // Retry is offered after kCrashesToContinue crashes in a row.
+    bool canContinue() const;
 
     // Shows chat `id` with its transcript and opens it in the sidecar unless
     // this sidecar has it open already.
@@ -164,8 +173,7 @@ private:
 
     void onResult(const protocol::Result& result);
     void onError(const protocol::Error& error);
-    // An `error` for a chat opened with resume_chat, before its first
-    // `result`: the session cannot be resumed.
+    // The chat's saved session is gone (errorFailsResume()).
     void onResumeFailed(const std::string& chatId, const std::string& message);
     void onToolUse(const protocol::ToolUse& tool);
     void onPermissionRequest(const protocol::PermissionRequest& request);
@@ -223,8 +231,9 @@ private:
     std::vector<std::string> m_choiceIds;
     // Chats the running sidecar has open: new_chat or resume_chat was sent.
     std::set<std::string> m_openChats;
-    // Chats opened with resume_chat that have had no `result` since.
-    std::set<std::string> m_resuming;
+    // Replies in a row that ended with a crash (a `process` error or a sidecar
+    // exit), by chat. A `result` removes the entry.
+    std::map<std::string, int> m_crashes;
     // Chats whose session cannot be resumed, with the sidecar's message.
     std::map<std::string, std::string> m_cannotResume;
 
@@ -243,7 +252,7 @@ private:
     std::string m_lastPrompt;
     std::optional<protocol::Context> m_lastContext;
     // The prompt Retry sends again. Set while the last reply ended with
-    // rate_limit.
+    // rate_limit, unknown_chat or a crash.
     std::string m_retryText;
     // Finished messages as HTML. The running reply is HTML up to its last
     // tool line, then Markdown.

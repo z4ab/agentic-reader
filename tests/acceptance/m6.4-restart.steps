@@ -11,8 +11,8 @@
 #             session sess-<id>
 #   DOOMED    titled "Doomed renamed", 1 exchange, session
 #             sess-doomed-<id>, which the fake cannot resume: the first prompt
-#             after its resume fails with `error` process ("No conversation
-#             found with session ID: sess-doomed-...") and closes the chat
+#             after its resume fails with `error` session_missing ("the saved
+#             session was not found") and closes the chat
 #   FAILFIRST one user message, an incomplete reply (M13.3), session_id null
 #   ALPHA     2 exchanges, session sess-<id>
 # Every selection below uses End, because each time the chat to open is the
@@ -107,11 +107,11 @@ wait 3
 # and "DOOMED two: what word did I ask you to remember?". The chat is marked
 # "cannot resume" (in a notice in the view and/or the dropdown entry), and a
 # "Continue in new chat" button shows in the chat pane. The view does not
-# say "The chat was reopened" and no reply follows. The input is still at
+# say "The chat was reopened", no Retry button shows and no reply follows. The input is still at
 # the bottom of the pane.
 shot cannot-resume
 
-# Press "Continue in new chat". Alt+C, its key in M6.4, opens the Chat menu now.
+# Press "Continue in new chat".
 click 1073 855
 wait 3
 click 1180 800
@@ -151,8 +151,8 @@ wait 6
 
 # The sidecar crashed in the middle of the reply and was restarted: under
 # "BRAVO three: this reply crashes the agent #crash", "Working on it" and the
-# red "Agent stopped, restarting..." notice with "Send your message again."
-# (the expected notice). The status bar's right field reads "Assistant
+# red "Agent stopped, restarting..." notice with "Press Retry to send your
+# message again." (the expected notice) and a Retry button. The status bar's right field reads "Assistant
 # ready" or a restart message, not "unavailable". BRAVO is still selected,
 # its earlier exchanges still show.
 shot after-crash

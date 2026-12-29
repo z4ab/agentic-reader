@@ -19,9 +19,14 @@
 //   };
 //   ErrorAction errorAction(std::string_view kind);
 //
-//   // True when the sidecar has closed the chat, so the pane reopens it
-//   // (the M5.2 reopen path): unknown_chat, cli_missing and process.
+//   // True when the sidecar has closed the chat: unknown_chat, cli_missing,
+//   // process and session_missing (M13.5). The pane reopens it (the M5.2
+//   // reopen path) unless errorFailsResume(kind).
 //   bool errorClosesChat(std::string_view kind);
+//
+//   // M13.5: true when the chat's saved session is gone, so the chat cannot
+//   // resume: session_missing only.
+//   bool errorFailsResume(std::string_view kind);
 //
 //   // True when the first-run banner replaces the input: no API key is
 //   // stored (Settings::apiKey() is empty, which includes an unavailable key
@@ -39,6 +44,10 @@
 //
 // Kinds are matched exactly (case-sensitive), as PROTOCOL.md spells them. A
 // kind PROTOCOL.md does not list is a generic failure: Inline.
+//
+// M13.5 gives errorAction("session_missing") no value. It is Inline here, the
+// value for every kind without its own ErrorAction: ChatPanel asks
+// errorFailsResume() first and never shows that notice.
 #define DOCTEST_CONFIG_IMPLEMENT
 #include <doctest/doctest.h>
 
@@ -50,13 +59,16 @@
 #include <wx/string.h>
 #include <wx/utils.h>
 
+#include <algorithm>
 #include <atomic>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -165,6 +177,24 @@ struct ConfigFixture
     }
 };
 
+// The kinds PROTOCOL.md lists under "Error kinds:", one "- `kind`: ..." each.
+std::vector<std::string> protocolKinds()
+{
+    std::ifstream file(PROTOCOL_MD_PATH);
+    std::vector<std::string> kinds;
+    std::string line;
+    bool inList = false;
+    while (std::getline(file, line)) {
+        if (line.starts_with("Error kinds:"))
+            inList = true;
+        else if (inList && line.starts_with("- `"))
+            kinds.push_back(line.substr(3, line.find('`', 3) - 3));
+        else if (!kinds.empty())
+            break;
+    }
+    return kinds;
+}
+
 } // namespace
 
 TEST_CASE("auth shows the API key banner")
@@ -200,7 +230,7 @@ TEST_CASE("interrupted keeps the M5.2 Stopped line")
 TEST_CASE("every other kind is an inline message")
 {
     for (const char* kind : {"protocol", "no_project", "chat_exists", "unknown_chat", "result",
-                             "internal"}) {
+                             "internal", "session_missing"}) {
         CAPTURE(std::string(kind));
         CHECK(errorAction(kind) == ErrorAction::Inline);
     }
@@ -229,6 +259,40 @@ TEST_CASE("errors that close the chat reopen it")
     CHECK(errorClosesChat("unknown_chat"));
     CHECK(errorClosesChat("cli_missing"));
     CHECK(errorClosesChat("process"));
+}
+
+TEST_CASE("session_missing closes the chat")
+{
+    CHECK(errorClosesChat("session_missing"));
+}
+
+TEST_CASE("PROTOCOL.md lists session_missing")
+{
+    const std::vector<std::string> kinds = protocolKinds();
+    REQUIRE(kinds.size() >= 12); // the kinds before M13.5
+    CHECK(std::count(kinds.begin(), kinds.end(), "session_missing") == 1);
+}
+
+TEST_CASE("only session_missing means the chat cannot resume")
+{
+    CHECK(errorFailsResume("session_missing"));
+    const std::vector<std::string> kinds = protocolKinds();
+    REQUIRE(kinds.size() >= 12);
+    for (const std::string& kind : kinds) {
+        CAPTURE(kind);
+        CHECK(errorFailsResume(kind) == (kind == "session_missing"));
+    }
+}
+
+TEST_CASE("an unknown kind does not mark the chat")
+{
+    // Kinds are matched exactly.
+    for (const char* kind : {"", "mystery_kind", "Session_Missing", "session_missing ",
+                             "session", "session_missing_x"}) {
+        CAPTURE(std::string(kind));
+        CHECK_FALSE(errorFailsResume(kind));
+        CHECK_FALSE(errorClosesChat(kind));
+    }
 }
 
 TEST_CASE("errors that leave the chat open do not reopen it")

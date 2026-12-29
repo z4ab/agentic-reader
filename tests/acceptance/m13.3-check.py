@@ -84,7 +84,7 @@ RUN3 = {
     **RUN1,
     # Its session cannot resume in run 3: the first prompt fails after text.
     "OKAY": ([user("OKAY base chat"), whole(),
-              user("PROCESSERR on resume"), partial("PROCESSERR")], True),
+              user("MISSINGERR on resume"), partial("MISSINGERR")], True),
     "quit": ([user("HOLD until quit"), partial("HOLD"),
               user("OKAY follow up"), whole()], True),
     "continued": ([user("OKAY continued"), whole()], True),
@@ -109,7 +109,7 @@ LOG1 = [
 ]
 LOG2 = [[("HOLD until quit", ANY)]]
 LOG3 = [
-    [("OKAY follow up", "result"), ("PROCESSERR on resume", "process"),
+    [("OKAY follow up", "result"), ("MISSINGERR on resume", "session_missing"),
      ("OKAY continued", "result"), ("HOLD until settings", ANY)],
     [("OKAY after settings", "result"), ("HOLD until switch", ANY),
      ("HANG until quit", None)],
@@ -234,7 +234,7 @@ def run3(fix):
     if sent:
         expect("[assistant]\n" + streamed("OKAY") in sent[0],
                f"the continued chat's prompt lacks the whole reply:\n{sent[0]}")
-        expect("[assistant, incomplete]\n" + streamed("PROCESSERR") in sent[0],
+        expect("[assistant, incomplete]\n" + streamed("MISSINGERR") in sent[0],
                f"the continued chat's prompt lacks the labelled incomplete reply:\n{sent[0]}")
 
     # The switch happened while HOLD ran, and its text stayed in its project.

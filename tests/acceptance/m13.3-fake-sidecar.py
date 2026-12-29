@@ -3,8 +3,8 @@
 
 Speaks sidecar/PROTOCOL.md over stdin/stdout. Like the real sidecar, chat ids
 are per process, opening another project closes every chat, a prompt to a chat
-that is not open gets `unknown_chat`, and an `error` kind process closes the
-chat.
+that is not open gets `unknown_chat`, and an `error` kind process or
+session_missing closes the chat.
 
 The first word of a prompt's last line picks the ending. Every word but
 EARLYERR and BLANKERR first streams two text_delta, 0.2 s apart:
@@ -12,6 +12,7 @@ EARLYERR and BLANKERR first streams two text_delta, 0.2 s apart:
   OKAY        `result` (cost 0.0010, 10 in, 5 out, session "sess-<chat_id>")
   RESULTERR   `error` kind result
   PROCESSERR  `error` kind process, the chat is closed
+  MISSINGERR  `error` kind session_missing, the chat is closed (M13.5)
   PROCEXIT    `error` kind process, then the process exits with status 3: two
               events that both end the same reply
   EXIT        the process exits with status 3
@@ -48,6 +49,7 @@ ERRORS = {
     "EARLYERR": ("result", "error_max_turns: the reply hit the turn limit"),
     "BLANKERR": ("result", "error_max_turns: the reply hit the turn limit"),
     "PROCESSERR": ("process", "the agent process failed"),
+    "MISSINGERR": ("session_missing", "the saved session was not found"),
     "PROCEXIT": ("process", "the agent process failed"),
     "RATEERR": ("rate_limit", "the rate limit was reached"),
     "AUTHERR": ("auth", "the key is not valid"),
@@ -132,7 +134,7 @@ def main():
                 end_exit(chat_id, word)
             elif word in ERRORS:
                 error_kind, message = ERRORS[word]
-                if error_kind == "process":
+                if error_kind in ("process", "session_missing"):
                     chats.discard(chat_id)
                 end_error(chat_id, word, error_kind, message)
                 if word == "PROCEXIT":

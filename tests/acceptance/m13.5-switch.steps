@@ -1,0 +1,78 @@
+# M13.5 acceptance, run 3 of 3: a `process` error whose sidecar then exits, and a project
+# switch while Retry shows. Run through tests/acceptance/m13.5.sh after run 2. Choices and
+# layout are in m13.5.steps. The file chooser is driven as in m13.3-restart.steps.
+wait 4
+
+# The app starts in the chat used last. The mark of a chat that cannot resume is not
+# saved (task notes): the dropdown reads "OKAY last base", no "(cannot resume)", no Retry
+# and no "Continue in new chat". The transcript ends with "LOST1 crash then gone" twice,
+# with one partial reply and its "Incomplete reply" between them.
+shot mark-not-saved
+
+key alt+n
+wait 1
+click 1180 800
+type PROCEXIT1 both events
+key Return
+wait 7
+
+# One reply failed, with two events: the `process` error, then the sidecar's exit. The
+# partial reply stands once, and Retry shows. "Continue in new chat" does not show,
+# because this is one failure. The status bar reads "Assistant ready".
+shot one-failure-two-events
+
+click 1010 850
+wait 3
+
+# Retry succeeded in the restarted sidecar: the whole reply and its cost line. No Retry.
+shot two-events-retried
+
+key alt+n
+wait 1
+click 1180 800
+type PROCESS1 before switch
+key Return
+wait 3
+key ctrl+o
+wait 2
+key alt+Home
+wait 1
+key ctrl+l
+wait 1
+key space
+key Home
+run xdotool type --delay 0 /tmp/agentic-reader-m13.5/other/paper.pdf
+key End BackSpace
+wait 1
+key Return
+wait 3
+
+# The other project (header "other") with an empty new chat. No Retry button, nothing of
+# the PROCESS1 reply.
+shot other-project-no-retry
+
+key ctrl+o
+wait 2
+key alt+Home
+wait 1
+key ctrl+l
+wait 1
+key space
+key Home
+run xdotool type --delay 0 /tmp/agentic-reader-m13.5/proj/paper.pdf
+key End BackSpace
+wait 1
+key Return
+wait 3
+click 1180 800
+type OKAY after project switch
+key Return
+wait 2
+
+# Back in proj, in the chat "PROCESS1 before switch": its prompt, the partial reply with
+# "Incomplete reply", then "OKAY after project switch" with a whole reply and its cost
+# line. No Retry, no "(cannot resume)".
+shot after-project-switch
+
+key ctrl+q
+wait 4
