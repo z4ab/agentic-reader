@@ -15,6 +15,7 @@ add_library(reader_core STATIC
     src/agent/SidecarClient.cpp
     src/chat/ChatList.cpp
     src/chat/ChatPanel.cpp
+    src/chat/Citations.cpp
     src/chat/ContextChip.cpp
     src/chat/Markdown.cpp
     src/chat/PermissionDialog.cpp
