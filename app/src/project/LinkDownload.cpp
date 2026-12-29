@@ -1,8 +1,9 @@
 #include "project/LinkDownload.h"
 
+#include "project/SafeFile.h"
+
 #include <algorithm>
 #include <cctype>
-#include <fstream>
 #include <optional>
 #include <system_error>
 
@@ -74,10 +75,9 @@ fs::path pathFromUtf8(const std::string& text)
 // The first kSniffBytes of the file. Empty when it cannot be read.
 std::string fileStart(const fs::path& file)
 {
-    std::ifstream in(file, std::ios::binary);
-    std::string bytes(kSniffBytes, '\0');
-    in.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-    bytes.resize(static_cast<std::size_t>(in.gcount()));
+    std::string bytes;
+    std::string ignored;
+    safefile::read({file.parent_path(), file.filename()}, bytes, ignored, kSniffBytes);
     return bytes;
 }
 } // namespace

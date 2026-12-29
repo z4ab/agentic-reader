@@ -85,7 +85,8 @@ private:
     // Shows the just opened file at the page and zoom saved in the open
     // project. A file with no saved state keeps page 1 and the view's zoom.
     void restoreFileState();
-    // Writes .reader/project.json, with a message box on failure.
+    // Writes .reader/project.json, with a message box on failure. Further
+    // failures are silent until a save works, because each page change saves.
     void saveProject();
     // Creates .reader/ in the open unsaved project.
     void saveAsProject();
@@ -169,6 +170,8 @@ private:
     // The open project's .reader/ state. Null for an unsaved project, which
     // keeps nothing on disk.
     std::unique_ptr<Project> m_project;
+    // The last save of m_project failed and its box was shown.
+    bool m_saveFailed = false;
     // Debounces saving the reading position (schedulePositionSave()).
     wxTimer m_positionTimer;
     // The last usage the sidecar reported. Both windows are empty until then

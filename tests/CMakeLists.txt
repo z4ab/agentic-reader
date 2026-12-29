@@ -132,9 +132,19 @@ target_compile_definitions(test_reader_context PRIVATE TEST_DATA_DIR="${CMAKE_CU
 target_link_libraries(test_reader_context PRIVATE doctest::doctest nlohmann_json::nlohmann_json reader_core)
 add_test(NAME reader_context COMMAND test_reader_context)
 
+add_executable(test_reader_links test_reader_links.cpp)
+target_link_libraries(test_reader_links PRIVATE doctest::doctest nlohmann_json::nlohmann_json reader_core)
+add_test(NAME reader_links COMMAND test_reader_links)
+# A test that blocks on a FIFO ends its own child. This is the backstop.
+set_tests_properties(reader_links PROPERTIES TIMEOUT 300)
+
 add_executable(test_reading_position test_reading_position.cpp)
 target_link_libraries(test_reading_position PRIVATE doctest::doctest nlohmann_json::nlohmann_json reader_core)
 add_test(NAME reading_position COMMAND test_reading_position)
+
+add_executable(test_safe_file test_safe_file.cpp)
+target_link_libraries(test_safe_file PRIVATE doctest::doctest reader_core)
+add_test(NAME safe_file COMMAND test_safe_file)
 
 add_executable(test_search_open test_search_open.cpp)
 target_compile_definitions(test_search_open PRIVATE TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")

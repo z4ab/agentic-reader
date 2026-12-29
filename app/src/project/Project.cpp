@@ -1,13 +1,12 @@
 #include "project/Project.h"
 
+#include "project/SafeFile.h"
+
 #include <algorithm>
 #include <cctype>
 #include <charconv>
-#include <chrono>
 #include <cmath>
-#include <ctime>
-#include <fstream>
-#include <iterator>
+#include <sstream>
 #include <stdexcept>
 #include <system_error>
 #include <utility>
@@ -29,74 +28,36 @@ bool hasPdfExtension(const fs::path& path)
     return ext == ".pdf";
 }
 
-bool readText(const fs::path& path, std::string& out)
+safefile::Place projectPlace(const fs::path& root)
 {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) {
-        return false;
+    return {root, fs::path(kReaderDir) / kProjectFile};
+}
+
+// `chatId` must be a valid one.
+safefile::Place chatPlace(const fs::path& root, const std::string& chatId)
+{
+    return {root, fs::path(kReaderDir) / kChatsDir / (chatId + ".jsonl")};
+}
+
+// CON, NUL, COM1 and the like, in any letter case. Windows opens the device for
+// such a name, also in a folder and with an extension.
+bool isDeviceName(std::string name)
+{
+    std::transform(name.begin(), name.end(), name.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (name == "con" || name == "prn" || name == "aux" || name == "nul") {
+        return true;
     }
-    out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-    return !in.bad();
-}
-
-fs::path tmpPathFor(const fs::path& path)
-{
-    fs::path tmp = path;
-    tmp += ".tmp";
-    return tmp;
-}
-
-// Moves a finished `tmp` over `path`, removing `tmp` on failure.
-bool commitTmp(const fs::path& tmp, const fs::path& path, std::string& error)
-{
-    std::error_code ec;
-    fs::rename(tmp, path, ec);
-    if (ec) {
-        error = "cannot replace " + path.string() + ": " + ec.message();
-        fs::remove(tmp, ec);
-        return false;
-    }
-    return true;
-}
-
-// Writes `content` to `path` through `path`.tmp and a rename.
-bool writeAtomic(const fs::path& path, const std::string& content, std::string& error)
-{
-    const fs::path tmp = tmpPathFor(path);
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        out << content;
-        out.close();
-        if (!out) {
-            error = "cannot write " + tmp.string();
-            std::error_code ec;
-            fs::remove(tmp, ec);
-            return false;
-        }
-    }
-    return commitTmp(tmp, path, error);
-}
-
-// UTC time as 20261008T155613Z, safe in a file name.
-std::string fileTimestamp()
-{
-    const std::time_t now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
-    std::tm utc{};
-#ifdef _WIN32
-    gmtime_s(&utc, &now);
-#else
-    gmtime_r(&now, &utc);
-#endif
-    char buf[32];
-    std::strftime(buf, sizeof(buf), "%Y%m%dT%H%M%SZ", &utc);
-    return buf;
+    return name.size() == 4 && (name.starts_with("com") || name.starts_with("lpt"))
+        && name[3] >= '0' && name[3] <= '9';
 }
 
 bool validChatId(const std::string& id)
 {
-    return !id.empty() && std::all_of(id.begin(), id.end(), [](unsigned char c) {
+    const bool plain = std::all_of(id.begin(), id.end(), [](unsigned char c) {
         return std::isalnum(c) || c == '-' || c == '_';
     });
+    return !id.empty() && plain && !isDeviceName(id);
 }
 
 json emptyProjectJson()
@@ -187,9 +148,7 @@ std::unique_ptr<Project> Project::open(const fs::path& folder, std::string& erro
         error = "not a folder: " + folder.string();
         return nullptr;
     }
-    fs::create_directories(folder / kReaderDir, ec);
-    if (ec) {
-        error = "cannot create " + (folder / kReaderDir).string() + ": " + ec.message();
+    if (!safefile::makeFolders({folder, kReaderDir}, error)) {
         return nullptr;
     }
 
@@ -200,17 +159,18 @@ std::unique_ptr<Project> Project::open(const fs::path& folder, std::string& erro
 
 void Project::load()
 {
-    const fs::path file = m_root / kReaderDir / kProjectFile;
-    std::error_code ec;
-    if (!fs::exists(file, ec)) {
-        return;
-    }
-
+    const safefile::Place file = projectPlace(m_root);
     std::string text;
-    if (!readText(file, text)) {
-        m_readOnly = true;
-        m_warnings.push_back("cannot read " + file.string() + ", project opened read-only");
+    std::string readError;
+    switch (safefile::read(file, text, readError)) {
+    case safefile::ReadResult::Missing:
         return;
+    case safefile::ReadResult::Failed:
+        m_readOnly = true;
+        m_warnings.push_back("The project is read-only: " + readError + ".");
+        return;
+    case safefile::ReadResult::Ok:
+        break;
     }
 
     // Text that is not JSON, a top level that is not an object, and known
@@ -234,6 +194,15 @@ void Project::load()
         std::string openFile;
         if (j.contains("open_file") && !j["open_file"].is_null()) {
             openFile = j["open_file"].get<std::string>();
+            // The project may come from someone else.
+            fs::path real;
+            std::string ignored;
+            if (!safefile::isPlainRelative(openFile)
+                || !safefile::resolveInside(
+                    m_root, fs::path(std::u8string(openFile.begin(), openFile.end())), real,
+                    ignored)) {
+                openFile.clear();
+            }
         }
 
         std::map<std::string, FileState> files;
@@ -275,27 +244,22 @@ void Project::load()
     m_warnings.clear();
     m_raw = json::object();
 
-    fs::path backup = file;
-    backup += ".bak-" + fileTimestamp();
-    for (int n = 1; fs::exists(backup, ec); ++n) {
-        backup = file;
-        backup += ".bak-" + fileTimestamp() + "-" + std::to_string(n);
-    }
-    fs::rename(file, backup, ec);
-    if (ec) {
+    std::string backup;
+    std::string error;
+    if (!safefile::moveAside(file, backup, error)) {
         m_readOnly = true;
-        m_warnings.push_back("project.json is corrupt and cannot be moved aside ("
-                             + ec.message() + "). The project is read-only.");
+        m_warnings.push_back("project.json is corrupt and cannot be moved aside (" + error
+                             + "). The project is read-only.");
         return;
     }
 
-    std::string error;
-    if (!writeAtomic(file, emptyProjectJson().dump(2) + "\n", error)) {
-        m_warnings.push_back("project.json was corrupt and moved to " + backup.filename().string()
+    safefile::removeOldTmp(file);
+    if (!safefile::replace(file, emptyProjectJson().dump(2) + "\n", error)) {
+        m_warnings.push_back("project.json was corrupt and moved to " + backup
                              + ". Writing a new one failed: " + error);
         return;
     }
-    m_warnings.push_back("project.json was corrupt and moved to " + backup.filename().string()
+    m_warnings.push_back("project.json was corrupt and moved to " + backup
                          + ". Started an empty project.");
 }
 
@@ -383,7 +347,9 @@ bool Project::save(std::string& error) const
     }
     out["chats"] = std::move(chats);
 
-    return writeAtomic(m_root / kReaderDir / kProjectFile, out.dump(2) + "\n", error);
+    const safefile::Place file = projectPlace(m_root);
+    safefile::removeOldTmp(file);
+    return safefile::replace(file, out.dump(2) + "\n", error);
 }
 
 bool Project::appendMessage(const std::string& chatId, const ChatMessage& message,
@@ -398,11 +364,7 @@ bool Project::appendMessage(const std::string& chatId, const ChatMessage& messag
         return false;
     }
 
-    const fs::path dir = m_root / kReaderDir / kChatsDir;
-    std::error_code ec;
-    fs::create_directories(dir, ec);
-    if (ec) {
-        error = "cannot create " + dir.string() + ": " + ec.message();
+    if (!safefile::makeFolders({m_root, fs::path(kReaderDir) / kChatsDir}, error)) {
         return false;
     }
 
@@ -417,30 +379,11 @@ bool Project::appendMessage(const std::string& chatId, const ChatMessage& messag
     // A plain append, so the cost of a message does not grow with the
     // transcript. A crash can leave a torn last line, which transcript()
     // skips: the next message starts on a line of its own.
-    const fs::path file = dir / (chatId + ".jsonl");
+    const safefile::Place file = chatPlace(m_root, chatId);
     // A stale .tmp from the copy-and-rename appends of earlier versions is
     // never part of the transcript.
-    fs::remove(tmpPathFor(file), ec);
-    bool tornLastLine = false;
-    {
-        std::ifstream in(file, std::ios::binary | std::ios::ate);
-        if (in && in.tellg() > 0) {
-            in.seekg(-1, std::ios::end);
-            char last = '\n';
-            in.get(last);
-            tornLastLine = last != '\n';
-        }
-    }
-    std::ofstream out(file, std::ios::binary | std::ios::app);
-    if (tornLastLine)
-        out << '\n';
-    out << line.dump() << '\n';
-    out.close();
-    if (!out) {
-        error = "cannot write " + file.string();
-        return false;
-    }
-    return true;
+    safefile::removeOldTmp(file);
+    return safefile::appendLine(file, line.dump(), error);
 }
 
 bool Project::removeTranscript(const std::string& chatId, std::string& error) const
@@ -453,15 +396,9 @@ bool Project::removeTranscript(const std::string& chatId, std::string& error) co
         error = "invalid chat id: " + chatId;
         return false;
     }
-    const fs::path file = m_root / kReaderDir / kChatsDir / (chatId + ".jsonl");
-    std::error_code ec;
-    fs::remove(tmpPathFor(file), ec);
-    fs::remove(file, ec);
-    if (ec) {
-        error = "cannot delete " + file.string() + ": " + ec.message();
-        return false;
-    }
-    return true;
+    const safefile::Place file = chatPlace(m_root, chatId);
+    safefile::removeOldTmp(file);
+    return safefile::remove(file, error);
 }
 
 std::vector<ChatMessage> Project::transcript(const std::string& chatId) const
@@ -470,7 +407,12 @@ std::vector<ChatMessage> Project::transcript(const std::string& chatId) const
     if (!validChatId(chatId)) {
         return messages;
     }
-    std::ifstream in(m_root / kReaderDir / kChatsDir / (chatId + ".jsonl"), std::ios::binary);
+    std::string text;
+    std::string ignored;
+    if (safefile::read(chatPlace(m_root, chatId), text, ignored) != safefile::ReadResult::Ok) {
+        return messages;
+    }
+    std::istringstream in(std::move(text));
     std::string line;
     while (std::getline(in, line)) {
         try {

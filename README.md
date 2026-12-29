@@ -92,6 +92,8 @@ A chat gets the text of `CLAUDE.md` when it starts and keeps it, also when you r
 
 Nothing else in the folder sets up Claude. Settings, hooks, permissions, agents and commands in `.claude`, and servers in `.mcp.json`, are ignored, and scheduled prompts are off. Bash, Edit, Write and the web tools always ask, even for commands like `git status`. Check git commands in a folder from someone else before you allow them: git can run programs named in the folder's `.git/config`. Your own Claude Code settings are not used either, and Claude keeps no memory between chats in the app. Put lasting instructions in Project > Instructions.
 
+The app also does not read or write links in `.reader/`.
+
 ## Shortcuts
 
 | Key | Action |

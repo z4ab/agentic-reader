@@ -33,7 +33,7 @@ struct Highlight
 // written.
 //
 // `rel` is a project-relative path with '/', as in Project::files(). Every
-// change is written at once, to a "*.tmp" file that is renamed into place. The
+// change is written at once, to a temporary file that is renamed into place. The
 // mutators return false and set `error` when nothing was changed: the store is
 // read-only, the highlight is unknown or not valid, or the write failed.
 class HighlightStore
@@ -75,7 +75,6 @@ private:
 
     explicit HighlightStore(std::filesystem::path root);
 
-    std::filesystem::path filePath() const;
     void load();
     void moveAside();
     static FileList readList(const std::string& rel, const nlohmann::json& list,

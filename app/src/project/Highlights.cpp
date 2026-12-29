@@ -1,15 +1,12 @@
 #include "project/Highlights.h"
 
+#include "project/SafeFile.h"
+
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
-#include <ctime>
-#include <fstream>
-#include <iterator>
 #include <limits>
 #include <optional>
-#include <system_error>
 #include <utility>
 
 namespace fs = std::filesystem;
@@ -20,59 +17,9 @@ namespace {
 constexpr const char* kReaderDir = ".reader";
 constexpr const char* kHighlightsFile = "highlights.json";
 
-bool readText(const fs::path& path, std::string& out)
+safefile::Place highlightsPlace(const fs::path& root)
 {
-    try {
-        std::ifstream in(path, std::ios::binary);
-        if (!in) {
-            return false;
-        }
-        out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-        return !in.bad();
-    } catch (const std::ios_base::failure&) {
-        // libstdc++ throws from the stream buffer, for example for a folder.
-        return false;
-    }
-}
-
-// Writes `content` to `path` through `path`.tmp and a rename.
-bool writeAtomic(const fs::path& path, const std::string& content, std::string& error)
-{
-    fs::path tmp = path;
-    tmp += ".tmp";
-    std::error_code ec;
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        out << content;
-        out.close();
-        if (!out) {
-            error = std::string("cannot write ") + kHighlightsFile;
-            fs::remove(tmp, ec);
-            return false;
-        }
-    }
-    fs::rename(tmp, path, ec);
-    if (ec) {
-        error = std::string("cannot replace ") + kHighlightsFile + ": " + ec.message();
-        fs::remove(tmp, ec);
-        return false;
-    }
-    return true;
-}
-
-// UTC time as 20261008T155613Z, safe in a file name.
-std::string fileTimestamp()
-{
-    const std::time_t now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
-    std::tm utc{};
-#ifdef _WIN32
-    gmtime_s(&utc, &now);
-#else
-    gmtime_r(&now, &utc);
-#endif
-    char buf[32];
-    std::strftime(buf, sizeof(buf), "%Y%m%dT%H%M%SZ", &utc);
-    return buf;
+    return {root, fs::path(kReaderDir) / kHighlightsFile};
 }
 
 bool isNewer(const json& version)
@@ -197,24 +144,20 @@ std::unique_ptr<HighlightStore> HighlightStore::open(const fs::path& root)
     return store;
 }
 
-fs::path HighlightStore::filePath() const
-{
-    return m_root / kReaderDir / kHighlightsFile;
-}
-
 void HighlightStore::load()
 {
-    std::error_code ec;
-    const bool exists = fs::exists(filePath(), ec);
-    if (!exists && !ec) {
-        return;
-    }
     std::string text;
-    if (ec || !readText(filePath(), text)) {
+    std::string readError;
+    switch (safefile::read(highlightsPlace(m_root), text, readError)) {
+    case safefile::ReadResult::Missing:
+        return;
+    case safefile::ReadResult::Failed:
         // Read-only, so that a file that may be good is not replaced.
         m_readOnly = true;
-        m_warnings.push_back("highlights.json cannot be read. Highlights are read-only.");
+        m_warnings.push_back("Highlights are read-only: " + readError + ".");
         return;
+    case safefile::ReadResult::Ok:
+        break;
     }
 
     json j = json::parse(text, nullptr, false);
@@ -239,29 +182,27 @@ void HighlightStore::load()
         return;
     }
     for (const auto& [rel, list] : m_raw["files"].items()) {
+        // Such an entry stays in the file.
+        if (!safefile::isPlainRelative(rel)) {
+            m_warnings.push_back("The highlights of " + rel
+                                 + " were skipped: the PDF is not in the project folder.");
+            continue;
+        }
         m_files[rel] = readList(rel, list, m_warnings);
     }
 }
 
 void HighlightStore::moveAside()
 {
-    const fs::path file = filePath();
-    const std::string suffix = ".bak-" + fileTimestamp();
-    fs::path backup = file;
-    backup += suffix;
-    std::error_code ec;
-    for (int n = 1; fs::exists(backup, ec); ++n) {
-        backup = file;
-        backup += suffix + "-" + std::to_string(n);
-    }
-    fs::rename(file, backup, ec);
-    if (ec) {
+    std::string backup;
+    std::string error;
+    if (!safefile::moveAside(highlightsPlace(m_root), backup, error)) {
         m_readOnly = true;
-        m_warnings.push_back("highlights.json is corrupt and cannot be moved aside ("
-                             + ec.message() + "). Highlights are read-only.");
+        m_warnings.push_back("highlights.json is corrupt and cannot be moved aside (" + error
+                             + "). Highlights are read-only.");
         return;
     }
-    m_warnings.push_back("highlights.json was corrupt and moved to " + backup.filename().string()
+    m_warnings.push_back("highlights.json was corrupt and moved to " + backup
                          + ". Started without highlights.");
 }
 
@@ -328,6 +269,10 @@ bool HighlightStore::findRaw(const std::string& rel, const std::string& id, std:
 bool HighlightStore::add(const std::string& rel, const Highlight& highlight, std::string& error)
 {
     if (!checkWritable(error)) {
+        return false;
+    }
+    if (!safefile::isPlainRelative(rel)) {
+        error = "the PDF is not in the project folder: " + rel;
         return false;
     }
     json entry = toJson(highlight);
@@ -397,14 +342,12 @@ bool HighlightStore::commit(const std::string& rel, json next, std::string& erro
         return false;
     }
 
-    const fs::path file = filePath();
-    std::error_code ec;
-    fs::create_directories(file.parent_path(), ec);
-    if (ec) {
-        error = std::string("cannot create the folder ") + kReaderDir + ": " + ec.message();
+    if (!safefile::makeFolders({m_root, kReaderDir}, error)) {
         return false;
     }
-    if (!writeAtomic(file, content, error)) {
+    const safefile::Place file = highlightsPlace(m_root);
+    safefile::removeOldTmp(file);
+    if (!safefile::replace(file, content, error)) {
         return false;
     }
 
