@@ -486,10 +486,15 @@ bool isPlainRelative(const std::string& rel)
     // The system would cut the path at a zero byte.
     if (rel.empty() || rel.find('\0') != std::string::npos)
         return false;
-    const fs::path path(std::u8string(rel.begin(), rel.end()));
-    return !path.has_root_path()
-        && std::none_of(path.begin(), path.end(),
-                        [](const fs::path& part) { return part == ".."; });
+    try {
+        const fs::path path(std::u8string(rel.begin(), rel.end()));
+        return !path.has_root_path()
+            && std::none_of(path.begin(), path.end(),
+                            [](const fs::path& part) { return part == ".."; });
+    } catch (const std::system_error&) {
+        // Windows cannot name a file with bytes that are not UTF-8.
+        return false;
+    }
 }
 
 bool resolveInside(const fs::path& root, const fs::path& rel, fs::path& real, std::string& error)
