@@ -150,6 +150,13 @@ add_executable(test_settings test_settings.cpp)
 target_link_libraries(test_settings PRIVATE doctest::doctest reader_core)
 add_test(NAME settings COMMAND test_settings)
 
+# The packaged sidecar folder. Linux has its own layout.
+if(WIN32 OR APPLE)
+    add_executable(test_sidecar_beside test_sidecar_beside.cpp)
+    target_link_libraries(test_sidecar_beside PRIVATE doctest::doctest reader_core)
+    add_test(NAME sidecar_beside COMMAND test_sidecar_beside)
+endif()
+
 # The fake sidecar is a POSIX shell script.
 if(NOT WIN32)
     add_executable(test_sidecar_client test_sidecar_client.cpp)

@@ -51,7 +51,7 @@ jobs:
 
       - name: Set up MSVC (Windows)
         if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
 
       # The developer prompt points VCPKG_ROOT at the vcpkg inside Visual Studio. Point it back at our clone.
       - name: Restore VCPKG_ROOT (Windows)
@@ -94,6 +94,19 @@ jobs:
 
       - name: Test
         run: ctest --test-dir build --output-on-failure
+
+      - name: Collect the app and pdftoppm (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./packaging/windows/stage.ps1
+
+      - name: Upload the app (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-windows
+          path: build-windows
+          if-no-files-found: error
 
       - name: Upload vcpkg logs
         if: failure()
@@ -178,3 +191,85 @@ jobs:
           name: reader-sidecar-${{ matrix.os }}
           path: sidecar/reader-sidecar-${{ matrix.os }}.tar.gz
           if-no-files-found: error
+
+  installer:
+    needs: [cpp, sidecar-binary]
+    runs-on: windows-latest
+    env:
+      # Secrets cannot be used in `if:`. This is only "true" or "false".
+      HAS_CERT: ${{ secrets.WINDOWS_CERT_PFX != '' }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Download the app
+        uses: actions/download-artifact@v8
+        with:
+          name: app-windows
+          path: build-windows
+      - name: Download the sidecar
+        uses: actions/download-artifact@v8
+        with:
+          name: reader-sidecar-windows-latest
+          path: sidecar-download
+      # The archive holds reader-sidecar/, where the app's upload already has tools/.
+      - name: Unpack the sidecar
+        shell: bash
+        run: |
+          tar -xzf sidecar-download/reader-sidecar-windows-latest.tar.gz -C build-windows
+          version=$(sed -n 's/^project(agentic-reader VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+      # The runner image has Inno Setup 6.
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DAppVersion=$env:APP_VERSION" packaging\windows\agentic-reader.iss
+      # WINDOWS_CERT_PFX is a .pfx file in base64, WINDOWS_CERT_PASSWORD its password. ISCC prints
+      # the command it signs with, so that command names the certificate by its thumbprint.
+      - name: Sign the app, the uninstaller and the installer
+        if: env.HAS_CERT == 'true'
+        shell: powershell
+        env:
+          CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+          CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $signtool = (Get-Item "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1).FullName
+          $pfx = Join-Path $env:RUNNER_TEMP 'cert.pfx'
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_PFX))
+            $password = ConvertTo-SecureString $env:CERT_PASSWORD -AsPlainText -Force
+            $imported = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          } finally {
+            Remove-Item $pfx -ErrorAction SilentlyContinue
+          }
+          $thumbprint = ($imported | Where-Object HasPrivateKey | Select-Object -First 1).Thumbprint
+          $options = "/sha1 $thumbprint /fd sha256 /tr http://timestamp.digicert.com /td sha256"
+          & $signtool sign $options.Split(' ') build-windows\app\agentic-reader.exe
+          if ($LASTEXITCODE -ne 0) { throw 'signing the app failed' }
+          # In a sign command $q is a quote and $f as the quoted file name.
+          $command = '$q' + $signtool + '$q sign ' + $options + ' $f'
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DAppVersion=$env:APP_VERSION" /DSign "/Sreadersign=$command" packaging\windows\agentic-reader.iss
+          if ($LASTEXITCODE -ne 0) { throw 'building the signed installer failed' }
+          Remove-Item "Cert:\CurrentUser\My\$thumbprint" -DeleteKey
+      # Not pwsh: its PSModulePath would reach the Windows PowerShell that m8.3.py starts.
+      - name: Test the installer
+        shell: powershell
+        env:
+          TEMP: ${{ runner.temp }}
+        run: python tests/acceptance/m8.3.py "build-windows/installer/agentic-reader-$env:APP_VERSION-setup.exe" --signed $env:HAS_CERT
+      - name: Upload the installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-windows
+          path: build-windows/installer/agentic-reader-*-setup.exe
+          if-no-files-found: error
+      - name: Upload the failed installer and its logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-FAILED-do-not-use
+          path: |
+            build-windows/installer
+            ${{ runner.temp }}/m83-*/*.log
+          if-no-files-found: ignore

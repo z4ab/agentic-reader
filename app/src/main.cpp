@@ -3,6 +3,10 @@
 
 #include "MainFrame.h"
 
+#ifdef __WINDOWS__
+#include <wx/msw/wrapwin.h>
+#endif
+
 class ReaderApp : public wxApp
 {
 public:
@@ -10,6 +14,12 @@ public:
     {
         if (!wxApp::OnInit())
             return false;
+
+#ifdef __WINDOWS__
+        // Tells the installer that the app runs (AppMutex in agentic-reader.iss). Windows closes it
+        // when the process ends. A second window of the app opens the same mutex and runs too.
+        ::CreateMutexW(nullptr, FALSE, L"AgenticReaderRunning");
+#endif
 
         auto* frame = new MainFrame();
         frame->Show();

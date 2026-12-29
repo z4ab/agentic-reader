@@ -36,3 +36,18 @@ def restore_library_path() -> None:
         os.environ["LD_LIBRARY_PATH"] = original
     else:
         os.environ.pop("LD_LIBRARY_PATH", None)
+
+
+def add_tools_to_path() -> None:
+    """Put the sidecar's own `tools` folder first on PATH, which the CLI inherits.
+
+    The Windows and macOS packages ship pdftoppm there. The CLI's Read tool
+    needs it for PDF pages.
+    """
+    if not is_frozen():
+        return
+    tools = Path(sys.executable).parent / "tools"
+    if tools.is_dir():
+        # An empty entry would mean the current folder.
+        entries = [str(tools), os.environ.get("PATH")]
+        os.environ["PATH"] = os.pathsep.join(entry for entry in entries if entry)

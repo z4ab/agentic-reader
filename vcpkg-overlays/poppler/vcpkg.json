@@ -107,6 +107,9 @@
         }
       ]
     },
+    "tools": {
+      "description": "Build pdftoppm"
+    },
     "zlib": {
       "description": "Use zlib to uncompress flate streams (not totally safe)."
     }
