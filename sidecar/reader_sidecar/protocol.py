@@ -142,7 +142,16 @@ class ChatStarted:
     session_id: str | None
 
 
-Outbound = Ready | TextDelta | ToolUse | PermissionRequest | Result | Error | ChatStarted
+@dataclass(kw_only=True)
+class RateLimits:
+    """Subscription usage of the account. Each window holds `utilization` and `resets_at`."""
+
+    type: Literal["rate_limits"] = field(default="rate_limits", init=False)
+    five_hour: dict[str, Any] | None
+    seven_day: dict[str, Any] | None
+
+
+Outbound = Ready | TextDelta | ToolUse | PermissionRequest | Result | Error | ChatStarted | RateLimits
 
 _INBOUND: dict[str, type[Inbound]] = {
     cls.type: cls

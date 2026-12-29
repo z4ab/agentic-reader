@@ -3,6 +3,7 @@
 #include "agent/SidecarClient.h"
 #include "chat/ChatPanel.h"
 #include "chat/SetupBanner.h"
+#include "chat/UsageFormat.h"
 #include "pdf/FindBar.h"
 #include "pdf/OpenPdf.h"
 #include "pdf/PdfEvents.h"
@@ -30,6 +31,7 @@
 #include <wx/sizer.h>
 #include <wx/splitter.h>
 #include <wx/stattext.h>
+#include <wx/statusbr.h>
 #include <wx/textctrl.h>
 #include <wx/textdlg.h>
 #include <wx/tglbtn.h>
@@ -37,6 +39,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 #include <iterator>
 #include <map>
 #include <optional>
@@ -44,6 +47,7 @@
 #include <system_error>
 #include <tuple>
 #include <utility>
+#include <variant>
 
 namespace fs = std::filesystem;
 
@@ -54,10 +58,17 @@ constexpr int kRightPaneWidth = 420;
 constexpr int kMinPaneWidth = 100;
 constexpr int kZoomComboWidth = 100;
 constexpr int kPageEntryWidth = 60;
-// Status bar: the open file's name, then the assistant's state.
+// Status bar: the open file's name, the assistant's state, then subscription
+// usage.
 constexpr int kFileField = 0;
 constexpr int kAssistantField = 1;
-constexpr int kStatusFieldCount = 2;
+constexpr int kUsageField = 2;
+constexpr int kStatusFieldCount = 3;
+// The longest usage text, which sets the width of its field, and room for the
+// field's borders and the size grip.
+const char* const kWidestUsage =
+    "Usage: 5h 100%, resets 12:00 PM \xC2\xB7 7d 100%, resets 12:00 PM";
+constexpr int kUsagePadding = 32;
 // File > Recent: wxFileHistory items take consecutive IDs from the base.
 constexpr int kRecentFileCount = 10;
 constexpr int kRecentFileIdBase = wxID_HIGHEST + 1;
@@ -71,6 +82,7 @@ const char* const kRecentProjectsPath = "/RecentProjects/";
 const char* const kLastProjectKey = "/Session/LastProject";
 // A page or zoom change is saved this long after the last one.
 constexpr int kPositionSaveDelayMs = 1000;
+constexpr int kUsageRefreshMs = 60 * 1000;
 
 wxString toWx(const fs::path& path)
 {
@@ -117,18 +129,25 @@ MainFrame::MainFrame()
     : wxFrame(nullptr, wxID_ANY, "Agentic Reader", wxDefaultPosition, wxSize(1400, 900)),
       m_keyStore(makeSystemKeyStore()),
       m_settings(std::make_unique<Settings>(*wxConfigBase::Get(), *m_keyStore)),
-      m_positionTimer(this)
+      m_positionTimer(this),
+      m_usageTimer(this)
 {
     // The chat pane needs the client, so it exists before the layout.
     m_sidecar = std::make_unique<SidecarClient>(this);
     buildMenuBar();
     buildToolBar();
     buildLayout();
-    CreateStatusBar(kStatusFieldCount);
+    wxStatusBar* statusBar = CreateStatusBar(kStatusFieldCount);
+    const int usageWidth =
+        statusBar->GetTextExtent(wxString::FromUTF8(kWidestUsage)).x + FromDIP(kUsagePadding);
+    const int statusWidths[kStatusFieldCount] = {-1, -1, usageWidth};
+    SetStatusWidths(kStatusFieldCount, statusWidths);
     SetStatusText("Ready", kFileField);
     m_chat->setSetupNeeded(needsSetup(*m_settings));
     Bind(wxEVT_CLOSE_WINDOW, &MainFrame::onClose, this);
     Bind(wxEVT_TIMER, &MainFrame::onPositionTimer, this, m_positionTimer.GetId());
+    Bind(wxEVT_TIMER, &MainFrame::onUsageTimer, this, m_usageTimer.GetId());
+    m_usageTimer.Start(kUsageRefreshMs);
     startSidecar();
     showPage();
     showZoom();
@@ -882,7 +901,28 @@ void MainFrame::onSidecarDown(wxThreadEvent& event)
 
 void MainFrame::onSidecarMessage(wxThreadEvent& event)
 {
-    m_chat->onSidecarMessage(event.GetPayload<protocol::Outbound>());
+    const auto msg = event.GetPayload<protocol::Outbound>();
+    if (const auto* limits = std::get_if<protocol::RateLimits>(&msg)) {
+        // A last message of a stopped sidecar can arrive after a restart found
+        // no sidecar. The field stays empty then.
+        if (m_chat->available()) {
+            m_rateLimits = *limits;
+            showUsage();
+        }
+        return;
+    }
+    m_chat->onSidecarMessage(msg);
+}
+
+void MainFrame::showUsage()
+{
+    const std::string text = usageformat::line(m_rateLimits, std::time(nullptr));
+    SetStatusText(wxString::FromUTF8(text), kUsageField);
+}
+
+void MainFrame::onUsageTimer(wxTimerEvent& /*event*/)
+{
+    showUsage();
 }
 
 void MainFrame::onPreferences(wxCommandEvent& /*event*/)
@@ -907,6 +947,9 @@ void MainFrame::restartSidecar()
 {
     const wxString notice = "Settings changed, sidecar restarted";
     m_chat->interruptReply();
+    // The login may have changed, so the usage may be another account's.
+    m_rateLimits = {};
+    showUsage();
     if (!m_sidecar->restart()) {
         showSidecarMissing();
         return;

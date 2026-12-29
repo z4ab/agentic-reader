@@ -197,6 +197,21 @@ Ends a reply.
 {"type":"result","chat_id":"6f1c2a52-3b8e-4d1a-9a57-0c2b9a1e4f10","session_id":"b2d4e6f8-1a3c-4e5f-8a9b-0c1d2e3f4a5b","usage":{"input_tokens":1200,"output_tokens":340},"cost_usd":0.0123}
 ```
 
+### `rate_limits`
+
+How much of the account's subscription limits is used. Sent during a reply whenever the CLI reports it, so there is none before the first prompt. It has no `chat_id`, because the limits belong to the account, and it is not reply output. Not sent when neither window is known.
+
+| field | type | meaning |
+|---|---|---|
+| `five_hour` | object or null | The 5-hour window, or `null` when it is not known. |
+| `seven_day` | object or null | The 7-day window, or `null` when it is not known. |
+
+Each window object holds `utilization`, a number where 1.0 is the whole limit, and `resets_at`, an integer in Unix seconds. Both are always present.
+
+```json
+{"type":"rate_limits","five_hour":{"utilization":0.36,"resets_at":1794010800},"seven_day":{"utilization":0.18,"resets_at":1794326400}}
+```
+
 ### `error`
 
 Reports a failure.

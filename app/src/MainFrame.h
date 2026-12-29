@@ -1,5 +1,6 @@
 #pragma once
 
+#include "agent/Protocol.h"
 #include "chat/ReaderContext.h"
 
 #include <wx/frame.h>
@@ -109,6 +110,10 @@ private:
     void onSidecarDown(wxThreadEvent& event);
     void onSidecarMessage(wxThreadEvent& event);
 
+    // Shows m_rateLimits in the status bar as of now.
+    void showUsage();
+    void onUsageTimer(wxTimerEvent& event);
+
     // What the PDF view shows, for the chat's reader context. Loads the text
     // of selected pages not rendered yet first.
     readercontext::Snapshot readerSnapshot();
@@ -166,4 +171,9 @@ private:
     std::unique_ptr<Project> m_project;
     // Debounces saving the reading position (schedulePositionSave()).
     wxTimer m_positionTimer;
+    // The last usage the sidecar reported. Both windows are empty until then
+    // and after a settings restart.
+    protocol::RateLimits m_rateLimits;
+    // Reformats the usage text, which depends on the time.
+    wxTimer m_usageTimer;
 };

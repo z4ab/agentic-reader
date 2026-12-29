@@ -22,6 +22,7 @@ add_library(reader_core STATIC
     src/chat/ReaderContext.cpp
     src/chat/SetupBanner.cpp
     src/chat/ToolFormat.cpp
+    src/chat/UsageFormat.cpp
     src/pdf/FindBar.cpp
     src/pdf/LayoutDetect.cpp
     src/pdf/OpenPdf.cpp

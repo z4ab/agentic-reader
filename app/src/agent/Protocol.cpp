@@ -26,6 +26,7 @@ template <> struct Type<ToolUse> { static constexpr const char* name = "tool_use
 template <> struct Type<PermissionRequest> { static constexpr const char* name = "permission_request"; };
 template <> struct Type<Result> { static constexpr const char* name = "result"; };
 template <> struct Type<Error> { static constexpr const char* name = "error"; };
+template <> struct Type<RateLimits> { static constexpr const char* name = "rate_limits"; };
 
 // ---- Field readers. Each returns false and sets `error` on a bad field. ----
 
@@ -147,6 +148,34 @@ bool readNumber(const json& obj, const char* key, double& out, std::string& erro
     return true;
 }
 
+bool readInt64(const json& obj, const char* key, std::int64_t& out, std::string& error)
+{
+    const json* v = field(obj, key);
+    if (!v)
+        return missing(key, error);
+    if (!integerIn(*v, out))
+        return wrongType(key, "an integer in range", error);
+    return true;
+}
+
+bool readOptWindow(const json& obj, const char* key, std::optional<RateLimitWindow>& out,
+                   std::string& error)
+{
+    const json* v = field(obj, key);
+    if (!v || v->is_null()) {
+        out.reset();
+        return true;
+    }
+    if (!v->is_object())
+        return wrongType(key, "an object or null", error);
+    RateLimitWindow window;
+    if (!readNumber(*v, "utilization", window.utilization, error)
+        || !readInt64(*v, "resets_at", window.resetsAt, error))
+        return false;
+    out = window;
+    return true;
+}
+
 bool readOptContext(const json& obj, std::optional<Context>& out, std::string& error)
 {
     const json* v = field(obj, "context");
@@ -237,6 +266,12 @@ bool read(const json& j, Error& m, std::string& e)
 {
     return readOptString(j, "chat_id", m.chatId, e) && readString(j, "kind", m.kind, e)
         && readString(j, "message", m.message, e) && readSeq(j, m.seq, e);
+}
+
+bool read(const json& j, RateLimits& m, std::string& e)
+{
+    return readOptWindow(j, "five_hour", m.fiveHour, e)
+        && readOptWindow(j, "seven_day", m.sevenDay, e);
 }
 
 // ---- Message writers. App messages omit unset fields, sidecar messages write null. ----
@@ -347,6 +382,19 @@ void write(json& j, const Error& m)
     j["kind"] = m.kind;
     j["message"] = m.message;
     putOrNull(j, "seq", m.seq);
+}
+
+json windowJson(const std::optional<RateLimitWindow>& window)
+{
+    if (!window)
+        return nullptr;
+    return {{"utilization", window->utilization}, {"resets_at", window->resetsAt}};
+}
+
+void write(json& j, const RateLimits& m)
+{
+    j["five_hour"] = windowJson(m.fiveHour);
+    j["seven_day"] = windowJson(m.sevenDay);
 }
 
 // ---- Variant dispatch ----

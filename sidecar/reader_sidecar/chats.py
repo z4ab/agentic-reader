@@ -7,6 +7,7 @@ a reply streams.
 
 import asyncio
 import logging
+import math
 import os
 import traceback
 from collections.abc import Callable, Iterator
@@ -16,6 +17,7 @@ from typing import Any
 from claude_agent_sdk import (
     AssistantMessage,
     ClaudeAgentOptions,
+    RateLimitEvent,
     ResultMessage,
     StreamEvent,
     ToolUseBlock,
@@ -28,7 +30,7 @@ from .errors import CRASH_TYPES, error_kind, error_message, redact, turn_kind, t
 from .io import Writer
 from .permissions import Permissions
 from .prompts import READER_PROMPT
-from .protocol import Context, Error, Outbound, Result, TextDelta, ToolUse
+from .protocol import Context, Error, Outbound, RateLimits, Result, TextDelta, ToolUse
 
 MODEL_ENV = "READER_MODEL"
 READ_ONLY_TOOLS = ["Read", "Glob", "Grep"]
@@ -78,6 +80,39 @@ def truncate_input(tool_input: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def is_number(value: Any) -> bool:
+    """Whether `value` is a finite JSON number. A bool is not one."""
+    if isinstance(value, float):
+        return math.isfinite(value)
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def usage_window(window: Any) -> dict[str, Any] | None:
+    """The protocol form of one unifiedWindows entry, or None when a value is missing or bad."""
+    if not isinstance(window, dict):
+        return None
+    utilization, resets_at = window.get("utilization"), window.get("resetsAt")
+    if not is_number(utilization) or not is_number(resets_at):
+        return None
+    return {"utilization": utilization, "resets_at": int(resets_at)}
+
+
+def rate_limits(raw: dict[str, Any]) -> RateLimits | None:
+    """The subscription usage in a raw rate_limit_info, or None when it has none.
+
+    `unifiedWindows` is undocumented, so any shape is accepted. The SDK's own
+    utilization field is not used: the CLI leaves it out.
+    """
+    windows = raw.get("unifiedWindows")
+    if not isinstance(windows, dict):
+        return None
+    five_hour = usage_window(windows.get("five_hour"))
+    seven_day = usage_window(windows.get("seven_day"))
+    if five_hour is None and seven_day is None:
+        return None
+    return RateLimits(five_hour=five_hour, seven_day=seven_day)
+
+
 def to_outbound(chat_id: str, message: Any) -> Iterator[Outbound]:
     """The protocol messages for one SDK message. Most SDK messages map to none.
 
@@ -100,6 +135,10 @@ def to_outbound(chat_id: str, message: Any) -> Iterator[Outbound]:
             usage=message.usage or {},
             cost_usd=message.total_cost_usd or 0.0,
         )
+    elif isinstance(message, RateLimitEvent):
+        limits = rate_limits(message.rate_limit_info.raw)
+        if limits is not None:
+            yield limits
 
 
 class Chat:
@@ -162,7 +201,7 @@ class Chat:
                         return
                 for out in to_outbound(self.chat_id, message):
                     await self._writer.send(out)
-                    produced = produced or not isinstance(out, Result)
+                    produced = produced or isinstance(out, (TextDelta, ToolUse))
                 ended = isinstance(message, ResultMessage)
         except Exception as exc:
             if self._interrupted:
