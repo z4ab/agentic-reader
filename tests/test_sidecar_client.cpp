@@ -77,17 +77,19 @@ struct Sink : wxEvtHandler
     }
 };
 
+// One loop for the whole program, owned by main(). A reader thread that posts
+// an event wakes the active loop, so a loop per runUntil() call could be
+// destroyed under it.
+wxConsoleEventLoop* g_loop = nullptr;
+
 // Runs the event loop until `done` returns true or `timeout` passes.
 bool runUntil(const std::function<bool()>& done, std::chrono::milliseconds timeout)
 {
-    // wxEventLoop is the GTK loop in this build. A console app needs this one.
-    wxConsoleEventLoop loop;
-    wxEventLoopActivator activate(&loop);
     const auto end = std::chrono::steady_clock::now() + timeout;
     while (!done()) {
         if (std::chrono::steady_clock::now() > end)
             return false;
-        loop.DispatchTimeout(20);
+        g_loop->DispatchTimeout(20);
         wxTheApp->ProcessPendingEvents();
     }
     return true;
@@ -236,6 +238,10 @@ int main(int argc, char** argv)
     wxInitializer init;
     if (!init.IsOk())
         return 1;
+    // wxEventLoop is the GTK loop in this build. A console app needs this one.
+    wxConsoleEventLoop loop;
+    wxEventLoopActivator activate(&loop);
+    g_loop = &loop;
     doctest::Context context(argc, argv);
     return context.run();
 }
