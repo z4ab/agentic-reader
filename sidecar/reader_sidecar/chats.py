@@ -22,6 +22,7 @@ from claude_agent_sdk import (
 )
 from claude_agent_sdk.types import CanUseTool
 
+from .cli import bundled_cli_path
 from .context import build_prefix
 from .errors import CRASH_TYPES, error_kind, error_message, redact, turn_kind, turn_message
 from .io import Writer
@@ -56,6 +57,7 @@ def chat_options(root: Path, session_id: str | None, can_use_tool: CanUseTool) -
     """
     return ClaudeAgentOptions(
         cwd=root,
+        cli_path=bundled_cli_path(),
         setting_sources=["project"],
         system_prompt={"type": "preset", "preset": "claude_code", "append": READER_PROMPT},
         include_partial_messages=True,

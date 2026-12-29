@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Live check of the sidecar against the real Agent SDK.
 
-Runs sidecar/.venv/bin/reader-sidecar through scripts/clean-env.sh, so the
-bundled CLI uses the local ~/.claude login, then sends open_project, new_chat
-and one prompt. Prints every line the sidecar writes, then a summary line.
+Runs sidecar/.venv/bin/reader-sidecar, or the --binary PATH, through
+scripts/clean-env.sh, so the bundled CLI uses the local ~/.claude login, then
+sends open_project, new_chat and one prompt. Prints every line the sidecar writes, then a summary line.
 Exits 0 when the reply ends with a result. With --expect-error KIND it exits 0
 when the reply ends with an error of that kind instead.
 
@@ -13,6 +13,7 @@ when the reply ends with an error of that kind instead.
 
 usage: scripts/live_smoke.py PROJECT [--prompt TEXT] [--timeout SECONDS]
                              [--keep-env NAME]... [--expect-error KIND]
+                             [--binary PATH]
 """
 
 import argparse
@@ -48,11 +49,18 @@ def main() -> int:
         "--keep-env", action="append", default=[], metavar="NAME", help="pass this variable through clean-env.sh"
     )
     parser.add_argument("--expect-error", metavar="KIND", help="succeed when the reply ends with this error kind")
+    parser.add_argument(
+        "--binary", type=Path, default=SIDECAR, metavar="PATH", help="sidecar to run (default: the venv's)"
+    )
     args = parser.parse_args()
+    # Absolute, so that a bare file name is not looked up on PATH.
+    binary = args.binary.absolute()
+    if not binary.is_file():
+        parser.error(f"no sidecar at {binary}")
 
     env = dict(os.environ, CLEAN_ENV_KEEP=" ".join(args.keep_env))
     proc = subprocess.Popen(
-        [str(CLEAN_ENV), str(SIDECAR)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env
+        [str(CLEAN_ENV), str(binary)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env
     )
     lines: queue.Queue[bytes] = queue.Queue()
     threading.Thread(target=pump, args=(proc.stdout, lines), daemon=True).start()
