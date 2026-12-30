@@ -34,6 +34,10 @@ from .protocol import Context, Error, Outbound, RateLimits, Result, TextDelta, T
 
 MODEL_ENV = "READER_MODEL"
 READ_ONLY_TOOLS = ["Read", "Glob", "Grep"]
+# Without ToolSearch the CLI sends every connector tool's definition in full.
+READER_TOOLS = [*READ_ONLY_TOOLS, "Bash", "Edit", "Write", "WebFetch", "WebSearch", "ToolSearch"]
+CACHE_TTL_ENV = "CLAUDE_CODE_PROMPT_CACHE_TTL"
+USER_CACHE_ENVS = (CACHE_TTL_ENV, "FORCE_PROMPT_CACHING_5M", "DISABLE_PROMPT_CACHING")
 MAX_INPUT_CHARS = 500
 TRUNCATED = " [truncated]"
 
@@ -51,11 +55,24 @@ class ChatError(Exception):
         self.kind = kind
 
 
+def cache_env() -> dict[str, str]:
+    """Asks the CLI for the 1-hour cache, unless the user set the cache up themselves.
+
+    A reading pause often outlasts the 5-minute cache. options.env overrides
+    the inherited environment, so the user's variables are checked here.
+    """
+    if any(os.environ.get(name) for name in USER_CACHE_ENVS):
+        return {}
+    return {CACHE_TTL_ENV: "1h"}
+
+
 def chat_options(root: Path, session_id: str | None, can_use_tool: CanUseTool) -> ClaudeAgentOptions:
     """Options for a chat in `root`. `session_id` resumes a saved session.
 
     The CLI runs READ_ONLY_TOOLS without asking and awaits `can_use_tool`
-    for every other tool.
+    for every other tool. Only READER_TOOLS and no skills are in the prompt,
+    which keeps each request small. The tools, system prompt and model must not
+    vary within a chat, because a change to them discards the prompt cache.
     """
     return ClaudeAgentOptions(
         cwd=root,
@@ -63,7 +80,11 @@ def chat_options(root: Path, session_id: str | None, can_use_tool: CanUseTool) -
         setting_sources=["project"],
         system_prompt={"type": "preset", "preset": "claude_code", "append": READER_PROMPT},
         include_partial_messages=True,
+        tools=list(READER_TOOLS),
         allowed_tools=list(READ_ONLY_TOOLS),
+        permission_mode="default",
+        skills=[],
+        env=cache_env(),
         can_use_tool=can_use_tool,
         resume=session_id,
         model=os.environ.get(MODEL_ENV) or None,

@@ -49,6 +49,12 @@ Open Edit > Preferences to set up Claude:
 - "Use my local Claude Code login (developer)". Skips the key and uses your `~/.claude` login. For personal use only.
 - "Use my claude.ai connectors". Needs the local login.
 
+## Claude usage
+
+Each question sends the conversation so far, so the app keeps the fixed part of the prompt small and asks for the 1-hour prompt cache. To choose the cache yourself, set `CLAUDE_CODE_PROMPT_CACHE_TTL`, `FORCE_PROMPT_CACHING_5M` or `DISABLE_PROMPT_CACHING`. Skills in a project's `.claude/skills` are not loaded.
+
+`scripts/usage_check.py PROJECT` asks three short questions about one page and prints the tokens, cost and tools of each reply. It uses your Claude login.
+
 ## Projects
 
 Open a folder with Project > Open Project (Ctrl+Shift+O). The layout is:
