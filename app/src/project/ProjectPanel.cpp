@@ -1,5 +1,6 @@
 #include "project/ProjectPanel.h"
 
+#include "PathText.h"
 #include "project/ProjectTree.h"
 
 #include <wx/artprov.h>
@@ -31,30 +32,12 @@ enum RowImage
     kPdfImage = 1,
 };
 
-wxString toWx(const fs::path& path)
-{
-#ifdef _WIN32
-    return wxString(path.wstring());
-#else
-    return wxString::FromUTF8(path.string());
-#endif
-}
-
-fs::path toPath(const wxString& path)
-{
-#ifdef _WIN32
-    return fs::path(path.ToStdWstring());
-#else
-    return fs::path(path.utf8_string());
-#endif
-}
-
 class RowData : public wxTreeItemData
 {
 public:
-    RowData(std::string rel, bool folder) : rel(std::move(rel)), folder(folder) {}
+    RowData(fs::path rel, bool folder) : rel(std::move(rel)), folder(folder) {}
 
-    std::string rel;
+    fs::path rel;
     bool folder;
 };
 
@@ -142,7 +125,7 @@ void ProjectPanel::setSaved(bool saved)
     updateHeader();
 }
 
-void ProjectPanel::selectFile(const std::string& rel)
+void ProjectPanel::selectFile(const fs::path& rel)
 {
     m_selected = rel;
     const wxTreeItemId row = rel.empty() ? wxTreeItemId() : findRow(m_tree->GetRootItem(), rel);
@@ -155,8 +138,9 @@ void ProjectPanel::selectFile(const std::string& rel)
 void ProjectPanel::updateHeader()
 {
     const bool open = !m_root.empty();
-    m_title->SetLabel(open ? toWx(m_root.filename()) : wxString("No project"));
-    m_title->SetToolTip(open ? toWx(m_root) : wxString("Open a folder with File > Open Project"));
+    m_title->SetLabel(open ? pathtext::toLabel(m_root.filename()) : wxString("No project"));
+    m_title->SetToolTip(open ? pathtext::toLabel(m_root)
+                             : wxString("Open a folder with File > Open Project"));
     m_unsaved->Show(open && !m_saved);
     m_save->Show(open && !m_saved);
     Layout();
@@ -164,7 +148,7 @@ void ProjectPanel::updateHeader()
 
 void ProjectPanel::refresh()
 {
-    std::set<std::string> collapsed;
+    std::set<fs::path> collapsed;
     collectCollapsed(m_tree->GetRootItem(), collapsed);
     m_tree->Freeze();
     m_tree->DeleteAllItems();
@@ -189,13 +173,13 @@ void ProjectPanel::watchFolders()
     wxLogNull quiet;
     m_watcher->RemoveAll();
     for (const fs::path& folder : projectFolders(m_root)) {
-        m_watcher->Add(wxFileName::DirName(toWx(folder)),
+        m_watcher->Add(wxFileName::DirName(pathtext::toWx(folder)),
                        wxFSW_EVENT_CREATE | wxFSW_EVENT_DELETE | wxFSW_EVENT_RENAME
                            | wxFSW_EVENT_WARNING | wxFSW_EVENT_ERROR);
     }
 }
 
-void ProjectPanel::collectCollapsed(const wxTreeItemId& parent, std::set<std::string>& out) const
+void ProjectPanel::collectCollapsed(const wxTreeItemId& parent, std::set<fs::path>& out) const
 {
     if (!parent.IsOk())
         return;
@@ -212,22 +196,22 @@ void ProjectPanel::collectCollapsed(const wxTreeItemId& parent, std::set<std::st
 }
 
 void ProjectPanel::addRows(const wxTreeItemId& parent, const std::vector<ProjectTreeNode>& nodes,
-                           const std::set<std::string>& collapsed)
+                           const std::set<fs::path>& collapsed)
 {
     for (const ProjectTreeNode& node : nodes) {
         const wxTreeItemId row =
             m_tree->AppendItem(parent, wxString::FromUTF8(node.name),
                                node.folder ? kFolderImage : kPdfImage, -1,
-                               new RowData(node.rel, node.folder));
+                               new RowData(node.path, node.folder));
         if (node.folder) {
             addRows(row, node.children, collapsed);
-            if (!collapsed.contains(node.rel))
+            if (!collapsed.contains(node.path))
                 m_tree->Expand(row);
         }
     }
 }
 
-wxTreeItemId ProjectPanel::findRow(const wxTreeItemId& parent, const std::string& rel) const
+wxTreeItemId ProjectPanel::findRow(const wxTreeItemId& parent, const fs::path& rel) const
 {
     if (!parent.IsOk())
         return {};
@@ -237,8 +221,10 @@ wxTreeItemId ProjectPanel::findRow(const wxTreeItemId& parent, const std::string
         const auto* data = static_cast<const RowData*>(m_tree->GetItemData(row));
         if (data->rel == rel)
             return row;
-        if (data->folder && rel.starts_with(data->rel + "/"))
-            return findRow(row, rel);
+        if (!data->folder)
+            continue;
+        if (const wxTreeItemId found = findRow(row, rel); found.IsOk())
+            return found;
     }
     return {};
 }
@@ -255,7 +241,7 @@ void ProjectPanel::onActivated(wxTreeEvent& event)
     // tree's own event handler.
     auto* opened = new wxCommandEvent(EVT_PROJECT_FILE_ACTIVATED, GetId());
     opened->SetEventObject(this);
-    opened->SetString(toWx(m_root / toPath(wxString::FromUTF8(data->rel))));
+    opened->SetString(pathtext::toWx(m_root / data->rel));
     GetEventHandler()->QueueEvent(opened);
 }
 

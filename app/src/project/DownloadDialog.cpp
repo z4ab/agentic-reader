@@ -1,5 +1,6 @@
 #include "project/DownloadDialog.h"
 
+#include "PathText.h"
 #include "project/LinkDownload.h"
 #include "project/SafeFile.h"
 
@@ -19,24 +20,6 @@ constexpr int kFieldWidth = 460;
 constexpr int kProgressIntervalMs = 100;
 constexpr int kGaugeRange = 100;
 
-wxString toWx(const fs::path& path)
-{
-#ifdef _WIN32
-    return wxString(path.wstring());
-#else
-    return wxString::FromUTF8(path.string());
-#endif
-}
-
-fs::path toPath(const wxString& text)
-{
-#ifdef _WIN32
-    return fs::path(text.ToStdWstring());
-#else
-    return fs::path(text.utf8_string());
-#endif
-}
-
 wxString trimmed(wxString text)
 {
     text.Trim(true);
@@ -52,10 +35,10 @@ DownloadDialog::DownloadDialog(wxWindow* parent, const fs::path& folder)
     m_link = new wxTextCtrl(this, wxID_ANY, "", wxDefaultPosition,
                             wxSize(FromDIP(kFieldWidth), -1));
     m_name = new wxTextCtrl(this, wxID_ANY);
-    auto* destination = new wxStaticText(this, wxID_ANY, toWx(folder), wxDefaultPosition,
+    auto* destination = new wxStaticText(this, wxID_ANY, pathtext::toLabel(folder), wxDefaultPosition,
                                          wxDefaultSize,
                                          wxST_NO_AUTORESIZE | wxST_ELLIPSIZE_MIDDLE);
-    destination->SetToolTip(toWx(folder));
+    destination->SetToolTip(pathtext::toLabel(folder));
 
     auto* fields = new wxFlexGridSizer(2, FromDIP(kBorder), FromDIP(kBorder));
     fields->AddGrowableCol(1);
@@ -100,7 +83,7 @@ DownloadDialog::DownloadDialog(wxWindow* parent, const fs::path& folder)
     Bind(wxEVT_TIMER, &DownloadDialog::onProgressTimer, this, m_progressTimer.GetId());
 
     if (m_session.IsOpened())
-        m_session.SetTempDir(toWx(folder));
+        m_session.SetTempDir(pathtext::toWx(folder));
     updateControls();
     m_link->SetFocus();
 }
@@ -203,7 +186,7 @@ void DownloadDialog::onProgressTimer(wxTimerEvent& /*event*/)
 
 wxString DownloadDialog::finish(const wxString& tempFile)
 {
-    const fs::path temp = toPath(tempFile);
+    const fs::path temp = pathtext::fromWx(tempFile);
     if (!looksLikePdf(temp)) {
         if (looksLikeHtml(temp))
             return "This link opened a web page, not a PDF. Share pages and pages behind a login "
@@ -215,8 +198,7 @@ wxString DownloadDialog::finish(const wxString& tempFile)
     if (!check.error.empty())
         return wxString::FromUTF8(check.error);
 
-    const safefile::Place target{m_folder,
-                                 fs::path(std::u8string(check.name.begin(), check.name.end()))};
+    const safefile::Place target{m_folder, *pathtext::fromUtf8(check.name)};
     // The temp file is private to the user. The saved file is an ordinary one.
     std::string error;
     if (!safefile::moveNew(temp, target, error))

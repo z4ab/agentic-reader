@@ -22,6 +22,7 @@ find_path(POPPLER_CPP_INCLUDE_DIR poppler-document.h PATH_SUFFIXES poppler/cpp R
 # Everything in app/src except main.cpp. Tests link this library too.
 add_library(reader_core STATIC
     src/MainFrame.cpp
+    src/PathText.cpp
     src/agent/Protocol.cpp
     src/agent/SidecarClient.cpp
     src/chat/ChatList.cpp
@@ -40,6 +41,7 @@ add_library(reader_core STATIC
     src/pdf/OpenPdf.cpp
     src/pdf/PageCache.cpp
     src/pdf/PageLayout.cpp
+    src/pdf/PdfBytes.cpp
     src/pdf/PdfDocument.cpp
     src/pdf/PdfLinks.cpp
     src/pdf/PdfView.cpp
@@ -70,6 +72,13 @@ target_link_libraries(reader_core PUBLIC md4c::md4c-html nlohmann_json::nlohmann
 # WIN32: wxIMPLEMENT_APP defines WinMain, not main, on Windows. Ignored elsewhere.
 add_executable(agentic-reader WIN32 src/main.cpp)
 target_link_libraries(agentic-reader PRIVATE reader_core)
+# CMake gives a .manifest source to the linker, which embeds one manifest for all.
+if(WIN32)
+    target_sources(agentic-reader PRIVATE
+        windows/agentic-reader.manifest
+        windows/agentic-reader.rc
+    )
+endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     install(TARGETS agentic-reader RUNTIME DESTINATION bin)

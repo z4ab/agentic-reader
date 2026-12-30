@@ -1,5 +1,6 @@
 #include "chat/ChatPanel.h"
 
+#include "PathText.h"
 #include "agent/SidecarClient.h"
 #include "chat/ChatList.h"
 #include "chat/ContextChip.h"
@@ -340,11 +341,13 @@ ChatPanel::ChatPanel(wxWindow* parent, SidecarClient& sidecar)
 
 ChatPanel::~ChatPanel() = default;
 
-void ChatPanel::openProject(const std::string& path, Project* project)
+void ChatPanel::openProject(const std::filesystem::path& path, Project* project)
 {
     closeProject();
+    m_folderUsable = pathtext::isText(path);
     // The sidecar closes every chat of another project.
-    m_sidecar.send(protocol::OpenProject{path, std::nullopt});
+    if (m_folderUsable)
+        m_sidecar.send(protocol::OpenProject{pathtext::toUtf8(path), std::nullopt});
     m_hasProject = true;
     m_chats = std::make_unique<ChatList>(project);
     const std::vector<ChatInfo> chats = m_chats->chats();
@@ -359,6 +362,7 @@ void ChatPanel::closeProject()
     interruptReply();
     dropPermissions({});
     m_hasProject = false;
+    m_folderUsable = true;
     m_saveErrorShown = false;
     m_chats.reset();
     m_chatId.clear();
@@ -414,6 +418,10 @@ void ChatPanel::selectChat(const std::string& id)
                                                             chatlist::kContextMessages))
             + " messages as context."));
     }
+    if (!m_folderUsable)
+        m_historyHtml += redHtml("The assistant is not available in this project folder, because "
+                                 "the folder's path is not valid text. Rename the folder and open "
+                                 "it again.");
     openChat(id);
     refreshChatList();
     updateControls();
@@ -453,7 +461,8 @@ void ChatPanel::stepChat(int step)
 
 void ChatPanel::openChat(const std::string& id)
 {
-    if (!m_hasProject || !m_chats || m_openChats.contains(id) || m_cannotResume.contains(id))
+    if (!m_hasProject || !m_folderUsable || !m_chats || m_openChats.contains(id)
+        || m_cannotResume.contains(id))
         return;
     const ChatInfo* chat = m_chats->find(id);
     if (!chat)
@@ -548,10 +557,14 @@ void ChatPanel::refreshChip()
                            && !view.selection->text.empty();
     m_chip->setContent(wxString::FromUTF8(label), removable);
     const bool shown = !label.empty() && !m_setupNeeded && !m_keyRejected;
+    m_fileNotNamed = !view.file.empty() && !readercontext::namesFile(view);
+    bool changed = updateNotice();
     if (GetSizer()->IsShown(m_chip) != shown) {
         GetSizer()->Show(m_chip, shown);
-        Layout();
+        changed = true;
     }
+    if (changed)
+        Layout();
 }
 
 void ChatPanel::onSidecarMessage(const protocol::Outbound& msg)
@@ -627,7 +640,8 @@ void ChatPanel::onSidecarRestarted(const wxString& notice)
 {
     m_available = true;
     m_pdfToolsMissing = false;
-    m_historyHtml += greyHtml(markdown::escapeText(notice.utf8_string()));
+    if (!notice.empty())
+        m_historyHtml += greyHtml(markdown::escapeText(notice.utf8_string()));
     updateControls();
     render(true);
     // Queued until the new sidecar is ready.
@@ -800,7 +814,7 @@ void ChatPanel::dropPermissions(const std::string& chatId)
 
 bool ChatPanel::canSend() const
 {
-    return m_available && !m_running && !m_setupNeeded && !m_keyRejected;
+    return m_available && m_folderUsable && !m_running && !m_setupNeeded && !m_keyRejected;
 }
 
 void ChatPanel::send()
@@ -926,9 +940,9 @@ void ChatPanel::endReply(const std::string& trailerHtml)
 
 void ChatPanel::updateButtons()
 {
-    m_send->Enable(m_available && !m_running);
+    m_send->Enable(m_available && m_folderUsable && !m_running);
     m_stop->Enable(canStop());
-    m_retry->Enable(m_available && !m_running);
+    m_retry->Enable(m_available && m_folderUsable && !m_running);
     const bool retry = canRetry() && !m_setupNeeded && !m_keyRejected;
     const bool cont = canContinue();
     if (m_retry->IsShown() != retry || m_continue->IsShown() != cont) {
@@ -953,8 +967,6 @@ void ChatPanel::updateControls()
                                           : SetupBanner::Reason::KeyRejected);
     }
     wxSizer* sizer = GetSizer();
-    sizer->Show(m_notice, m_pdfToolsMissing && m_available && !banner);
-    wrapNotice();
     sizer->Show(m_input, !banner);
     sizer->Show(m_buttons, !banner);
     sizer->Show(m_banner, banner);
@@ -965,13 +977,35 @@ void ChatPanel::updateControls()
         scrollToBottom();
 }
 
+wxString ChatPanel::noticeText() const
+{
+    // In a folder it cannot use, the chat already says why.
+    if (!m_available || !m_folderUsable || m_setupNeeded || m_keyRejected)
+        return {};
+    if (m_pdfToolsMissing)
+        return pdfToolsNotice(m_pdfToolsBundled);
+    if (m_fileNotNamed)
+        return "Claude is not told which file or page is open, because the file's path is not "
+               "valid text.";
+    return {};
+}
+
+bool ChatPanel::updateNotice()
+{
+    const wxString before = m_notice->IsShown() ? m_noticeText : wxString();
+    const wxString text = noticeText();
+    GetSizer()->Show(m_notice, !text.empty());
+    wrapNotice();
+    return text != before;
+}
+
 void ChatPanel::wrapNotice()
 {
     const int width = GetClientSize().x - 2 * kGap;
     if (!m_notice->IsShown() || width <= 0)
         return;
     // wxGTK cuts a notice that is wrapped again at the same width to one line.
-    const wxString text = pdfToolsNotice(m_pdfToolsBundled);
+    const wxString text = noticeText();
     if (text == m_noticeText && width == m_noticeWidth)
         return;
     m_noticeText = text;

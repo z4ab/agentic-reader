@@ -1,7 +1,10 @@
 #include <wx/app.h>
 #include <wx/cmdline.h>
 
+#include <filesystem>
+
 #include "MainFrame.h"
+#include "PathText.h"
 
 #ifdef __WINDOWS__
 #include <wx/msw/wrapwin.h>
@@ -43,11 +46,31 @@ public:
     {
         if (parser.GetParamCount() > 0)
             m_pdfPath = parser.GetParam(0);
+        if (!s_badName.empty())
+            m_pdfPath = pathtext::toWx(s_badName);
         return wxApp::OnCmdLineParsed(parser);
     }
+
+    // An argument that is not valid text, which wx reads as another name.
+    static inline std::filesystem::path s_badName;
 
 private:
     wxString m_pdfPath;
 };
 
+#ifdef __WINDOWS__
 wxIMPLEMENT_APP(ReaderApp);
+#else
+wxIMPLEMENT_APP_NO_MAIN(ReaderApp);
+
+int main(int argc, char** argv)
+{
+    wxDISABLE_DEBUG_SUPPORT(); // as in wxIMPLEMENT_APP
+
+    // The only argument that is not an option is the PDF.
+    for (int i = 1; i < argc; ++i)
+        if (!pathtext::isUtf8(argv[i]))
+            ReaderApp::s_badName = argv[i];
+    return wxEntry(argc, argv);
+}
+#endif

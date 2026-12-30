@@ -1,0 +1,18 @@
+# M1.4 acceptance, run by tests/acceptance/m1.4-folder.sh.
+wait 3
+
+# sample.pdf is open. The project panel names the folder "bad" and a
+# replacement character. Red text in the chat pane says that the assistant is
+# not available in this folder. Send is greyed out.
+shot opened
+
+key alt+f
+wait 1
+key l
+wait 1
+run xdotool type --delay 0 http://127.0.0.1:18714/notes.pdf
+key Return
+wait 3
+
+# The dialog is gone. notes.pdf is open and selected in the project panel.
+shot downloaded

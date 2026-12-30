@@ -1,5 +1,6 @@
 #include "chat/ReaderContext.h"
 
+#include "PathText.h"
 #include "pdf/PdfDocument.h"
 #include "pdf/TextLayer.h"
 
@@ -15,11 +16,6 @@ namespace
 
 constexpr std::size_t kPrefillChars = 300;
 const char* const kSeparator = " \xC2\xB7 "; // " · "
-
-std::string fromU8(const std::u8string& s)
-{
-    return std::string(s.begin(), s.end());
-}
 
 bool isContinuation(char c)
 {
@@ -54,7 +50,9 @@ std::optional<protocol::Context> build(const Snapshot& view, bool includeSelecti
         file = view.file;
 
     protocol::Context context;
-    context.file = fromU8(file.generic_u8string());
+    // The shown text could be the path of another file.
+    if (pathtext::isText(file))
+        context.file = pathtext::toGenericUtf8(file);
     if (view.currentPage >= 0)
         context.page = view.currentPage + 1;
     if (view.pageCount > 0)
@@ -64,11 +62,17 @@ std::optional<protocol::Context> build(const Snapshot& view, bool includeSelecti
     return context;
 }
 
+bool namesFile(const Snapshot& view)
+{
+    const std::optional<protocol::Context> context = build(view, false);
+    return context && context->file.has_value();
+}
+
 std::string chipLabel(const Snapshot& view, bool includeSelection)
 {
     if (view.file.empty())
         return {};
-    std::string label = fromU8(view.file.filename().u8string());
+    std::string label = pathtext::toUtf8(view.file.filename());
     if (view.currentPage >= 0)
         label += kSeparator + std::string("p. ") + std::to_string(view.currentPage + 1);
     if (const std::string* text = selectedText(view, includeSelection)) {

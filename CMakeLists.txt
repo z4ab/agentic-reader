@@ -13,9 +13,10 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# The sources are UTF-8. Without this MSVC reads them in the system code page.
+# The sources are UTF-8. Without this MSVC reads them in the system code page. Not for .rc files:
+# their compiler takes another set of options.
 if(MSVC)
-    add_compile_options(/utf-8)
+    add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>)
 endif()
 
 # Packages turn this off, because the tests need doctest.

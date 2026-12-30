@@ -49,8 +49,9 @@ struct PdfLink
 class PdfLinks
 {
 public:
-    // Returns nullptr for a missing file, a file that is not a PDF and a wrong
-    // password. `password` is tried as both the user and the owner password.
+    // Returns nullptr for a missing file, a file that is not a PDF, a wrong
+    // password, and when the file does not fit in memory or readPdfBytes()
+    // refuses it. `password` is tried as both the user and the owner password.
     static std::unique_ptr<PdfLinks> open(const std::filesystem::path& path,
                                           const std::string& password);
 

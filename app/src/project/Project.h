@@ -69,7 +69,9 @@ struct ChatMessage
 
 // A project folder: the PDFs under it and its .reader/ state.
 //
-// Relative paths use '/' separators everywhere (pdfs(), openFile(), files()).
+// Relative paths use '/' separators everywhere (pdfs(), openFile(), files())
+// and are UTF-8. A PDF whose name is not valid text has none, so nothing is kept
+// for it: two such names could give the same text.
 // project.json is written to a temporary file first and renamed into place.
 // Transcripts are appended to in place. The folder may come from someone else,
 // so links in .reader/ are neither read nor written (project/SafeFile.h).
@@ -92,14 +94,17 @@ public:
     const std::filesystem::path& root() const { return m_root; }
 
     // Every *.pdf (any letter case) under root(), skipping folders whose name
-    // starts with '.', sorted by relative path.
+    // starts with '.', sorted by relative path. Without names that are not valid
+    // text, which buildProjectTree() has.
     std::vector<std::string> pdfs() const;
 
     const std::string& openFile() const { return m_openFile; }
-    void setOpenFile(const std::string& rel) { m_openFile = rel; }
+    // Text that is not UTF-8 counts as no file.
+    void setOpenFile(const std::string& rel);
 
     const std::map<std::string, FileState>& files() const { return m_files; }
-    void setFileState(const std::string& rel, const FileState& state) { m_files[rel] = state; }
+    // Does nothing when `rel` is not UTF-8.
+    void setFileState(const std::string& rel, const FileState& state);
     // The state of `rel` to restore in a document of `pageCount` pages:
     // lastPage clamped to 0..pageCount-1 (0 when pageCount <= 0). FileState{}
     // when `rel` has no entry. Entries of files that are gone are kept.

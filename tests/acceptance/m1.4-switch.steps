@@ -1,0 +1,59 @@
+# M1.4 acceptance, run by tests/acceptance/m1.4-switch.sh. F is /tmp/agentic-reader-m1.4s.
+# The names bad, bad2 and badpdf are links to names that are not valid text, which
+# xdnd-drop follows, so that this file is plain text.
+wait 4
+click 1180 800
+type HOLD one
+key Return
+wait 2
+
+# Project "A" with paper.pdf. The reply "Part of HOLD." runs: Stop is enabled.
+shot reply-running
+
+run /tmp/agentic-reader-m1.4s/xdnd-drop 600 470 /tmp/agentic-reader-m1.4s/bad
+wait 4
+
+# The folder "bad" and a replacement character, no PDF. Red text says that the assistant is
+# not available here. Send is greyed out, there is no Retry, and the status bar reads
+# "Assistant ready".
+shot bad-folder
+
+run /tmp/agentic-reader-m1.4s/xdnd-drop 600 470 /tmp/agentic-reader-m1.4s/A
+wait 4
+
+# A again with paper.pdf: "HOLD one", "Part of HOLD." and the grey "Incomplete reply". No red
+# text, no Retry, no "Continue in new chat". Send is enabled.
+shot back-in-project
+
+click 1180 800
+type OKAY two
+key Return
+wait 2
+
+# "OKAY two" has the reply "Part of OKAY." with its cost line.
+shot answered
+
+run /tmp/agentic-reader-m1.4s/xdnd-drop 600 470 /tmp/agentic-reader-m1.4s/bad
+wait 3
+run /tmp/agentic-reader-m1.4s/xdnd-drop 600 470 /tmp/agentic-reader-m1.4s/bad2
+wait 3
+
+# The folder "bad2" and a replacement character, as in bad-folder.
+shot second-bad-folder
+
+run /tmp/agentic-reader-m1.4s/xdnd-drop 600 470 /tmp/agentic-reader-m1.4s/A
+wait 3
+run /tmp/agentic-reader-m1.4s/xdnd-drop 600 470 /tmp/agentic-reader-m1.4s/badpdf
+wait 3
+
+# A PDF of A whose name has a replacement character. A red notice above the chip says that
+# Claude is not told which file or page is open. The chat of A has no red text.
+shot file-not-named
+
+run /tmp/agentic-reader-m1.4s/xdnd-drop 600 470 /tmp/agentic-reader-m1.4s/A/paper.pdf
+wait 3
+
+# paper.pdf again. The notice is gone.
+shot file-named
+key ctrl+q
+wait 3

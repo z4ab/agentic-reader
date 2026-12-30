@@ -399,7 +399,7 @@ bool SidecarClient::restart()
     if (m_state == State::Stopped)
         return start();
 
-    logLine("restarting the sidecar with new settings");
+    logLine("restarting the sidecar on request");
     stopProcess();
     m_backoff = 1s;
     m_replayOpenProject = m_lastOpenProject.has_value();
@@ -411,6 +411,12 @@ bool SidecarClient::restart()
     }
     spawn();
     return true;
+}
+
+bool SidecarClient::closeProject()
+{
+    m_lastOpenProject.reset();
+    return restart();
 }
 
 void SidecarClient::spawn()

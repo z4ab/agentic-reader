@@ -3,6 +3,21 @@ find_package(nlohmann_json CONFIG REQUIRED)
 
 # Later test targets also link the reader_core static library (tasks/VERIFY.md).
 
+# The app's manifest, in every program of this folder, so that the tests run with the app's code
+# page. Runs at the end of the folder, for the programs added below too.
+function(add_manifests)
+    get_property(targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(target IN LISTS targets)
+        get_target_property(type ${target} TYPE)
+        if(type STREQUAL "EXECUTABLE")
+            target_sources(${target} PRIVATE ${PROJECT_SOURCE_DIR}/app/windows/agentic-reader.manifest)
+        endif()
+    endforeach()
+endfunction()
+if(WIN32)
+    cmake_language(DEFER CALL add_manifests)
+endif()
+
 # A bash script that greps the source tree (needs python3 for the sidecar part).
 if(NOT WIN32)
     add_test(NAME branding COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test_branding.sh ${PROJECT_SOURCE_DIR})
@@ -28,6 +43,37 @@ add_executable(test_error_ux test_error_ux.cpp)
 target_compile_definitions(test_error_ux PRIVATE PROTOCOL_MD_PATH="${PROJECT_SOURCE_DIR}/sidecar/PROTOCOL.md")
 target_link_libraries(test_error_ux PRIVATE doctest::doctest reader_core)
 add_test(NAME error_ux COMMAND test_error_ux)
+
+# The programs that must embed the manifest: the app and every program of this folder. Written at
+# the end of the folder, so that it has the programs added below too.
+function(list_programs)
+    get_property(targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    set(programs "$<TARGET_FILE:agentic-reader>\n")
+    foreach(target IN LISTS targets)
+        get_target_property(type ${target} TYPE)
+        if(type STREQUAL "EXECUTABLE")
+            string(APPEND programs "$<TARGET_FILE:${target}>\n")
+        endif()
+    endforeach()
+    file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/programs-$<CONFIG>.txt CONTENT "${programs}")
+endfunction()
+cmake_language(DEFER CALL list_programs)
+
+add_executable(test_file_names test_file_names.cpp)
+target_compile_definitions(test_file_names PRIVATE
+    APP_MANIFEST_PATH="${PROJECT_SOURCE_DIR}/app/windows/agentic-reader.manifest"
+    EXECUTABLES_LIST="${CMAKE_CURRENT_BINARY_DIR}/programs-$<CONFIG>.txt"
+    TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+target_link_libraries(test_file_names PRIVATE doctest::doctest nlohmann_json::nlohmann_json reader_core)
+add_test(NAME file_names COMMAND test_file_names)
+
+# Not on macOS, whose file system refuses names that are not valid text.
+if(NOT APPLE)
+    add_executable(test_file_names_invalid test_file_names_invalid.cpp)
+    target_compile_definitions(test_file_names_invalid PRIVATE TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+    target_link_libraries(test_file_names_invalid PRIVATE doctest::doctest nlohmann_json::nlohmann_json reader_core)
+    add_test(NAME file_names_invalid COMMAND test_file_names_invalid)
+endif()
 
 add_executable(test_find test_find.cpp)
 target_compile_definitions(test_find PRIVATE TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")

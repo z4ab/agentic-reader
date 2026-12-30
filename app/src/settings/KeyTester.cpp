@@ -1,5 +1,6 @@
 #include "settings/KeyTester.h"
 
+#include "PathText.h"
 #include "agent/SidecarClient.h"
 
 #include <wx/filename.h>
@@ -78,7 +79,8 @@ void KeyTester::start(const wxString& key, Done done)
     m_chatId = makeUuid();
 
     m_projectDir = makeProjectDir();
-    if (m_projectDir.empty()) {
+    // The sidecar gets the path as text.
+    if (m_projectDir.empty() || !pathtext::isText(pathtext::fromWx(m_projectDir))) {
         finish(false, "Test failed: could not create a temporary folder.");
         return;
     }
@@ -97,7 +99,7 @@ void KeyTester::start(const wxString& key, Done done)
     }
 
     // Queued until the sidecar is ready.
-    m_sidecar->send(protocol::OpenProject{m_projectDir.utf8_string(), kOpenSeq});
+    m_sidecar->send(protocol::OpenProject{pathtext::toUtf8(pathtext::fromWx(m_projectDir)), kOpenSeq});
     m_sidecar->send(protocol::NewChat{m_chatId, kNewChatSeq});
     m_sidecar->send(protocol::Prompt{m_chatId, "ping", std::nullopt, kPromptSeq});
     m_timeout.StartOnce(kTimeoutMs);

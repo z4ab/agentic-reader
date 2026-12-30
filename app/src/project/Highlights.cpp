@@ -1,5 +1,6 @@
 #include "project/Highlights.h"
 
+#include "PathText.h"
 #include "project/SafeFile.h"
 
 #include <algorithm>
@@ -269,6 +270,10 @@ bool HighlightStore::findRaw(const std::string& rel, const std::string& id, std:
 bool HighlightStore::add(const std::string& rel, const Highlight& highlight, std::string& error)
 {
     if (!checkWritable(error)) {
+        return false;
+    }
+    if (!pathtext::isUtf8(rel)) {
+        error = "the name of the PDF is not valid text, so its highlights cannot be saved";
         return false;
     }
     if (!safefile::isPlainRelative(rel)) {

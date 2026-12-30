@@ -1,5 +1,6 @@
 #include "project/Project.h"
 
+#include "PathText.h"
 #include "project/SafeFile.h"
 
 #include <algorithm>
@@ -22,7 +23,7 @@ constexpr const char* kChatsDir = "chats";
 
 bool hasPdfExtension(const fs::path& path)
 {
-    std::string ext = path.extension().string();
+    std::string ext = pathtext::toUtf8(path.extension());
     std::transform(ext.begin(), ext.end(), ext.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return ext == ".pdf";
@@ -141,11 +142,11 @@ std::unique_ptr<Project> Project::open(const fs::path& folder, std::string& erro
 {
     std::error_code ec;
     if (!fs::exists(folder, ec)) {
-        error = "folder not found: " + folder.string();
+        error = "folder not found: " + pathtext::toUtf8(folder);
         return nullptr;
     }
     if (!fs::is_directory(folder, ec)) {
-        error = "not a folder: " + folder.string();
+        error = "not a folder: " + pathtext::toUtf8(folder);
         return nullptr;
     }
     if (!safefile::makeFolders({folder, kReaderDir}, error)) {
@@ -198,9 +199,8 @@ void Project::load()
             fs::path real;
             std::string ignored;
             if (!safefile::isPlainRelative(openFile)
-                || !safefile::resolveInside(
-                    m_root, fs::path(std::u8string(openFile.begin(), openFile.end())), real,
-                    ignored)) {
+                || !safefile::resolveInside(m_root, *pathtext::fromUtf8(openFile), real,
+                                            ignored)) {
                 openFile.clear();
             }
         }
@@ -272,17 +272,32 @@ std::vector<std::string> Project::pdfs() const
         const fs::directory_entry& entry = *it;
         std::error_code typeEc;
         if (entry.is_directory(typeEc)) {
-            if (entry.path().filename().string().starts_with('.')) {
+            if (pathtext::toUtf8(entry.path().filename()).starts_with('.')) {
                 it.disable_recursion_pending();
             }
             continue;
         }
         if (entry.is_regular_file(typeEc) && hasPdfExtension(entry.path())) {
-            found.push_back(entry.path().lexically_relative(m_root).generic_string());
+            const fs::path rel = entry.path().lexically_relative(m_root);
+            if (pathtext::isText(rel)) {
+                found.push_back(pathtext::toGenericUtf8(rel));
+            }
         }
     }
     std::sort(found.begin(), found.end());
     return found;
+}
+
+void Project::setOpenFile(const std::string& rel)
+{
+    m_openFile = pathtext::isUtf8(rel) ? rel : std::string();
+}
+
+void Project::setFileState(const std::string& rel, const FileState& state)
+{
+    if (pathtext::isUtf8(rel)) {
+        m_files[rel] = state;
+    }
 }
 
 FileState Project::fileStateFor(const std::string& rel, int pageCount) const

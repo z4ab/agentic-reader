@@ -1,5 +1,7 @@
 #include "project/SafeFile.h"
 
+#include "PathText.h"
+
 #include <algorithm>
 #include <cerrno>
 #include <cstdint>
@@ -40,15 +42,9 @@ constexpr std::size_t kChunk = 64 * 1024;
 
 const char* const kNotRegular = "it is not a regular file";
 
-std::string utf8(const fs::path& path)
-{
-    const std::u8string text = path.u8string();
-    return std::string(text.begin(), text.end());
-}
-
 std::string failed(const char* action, const fs::path& path, const std::string& reason)
 {
-    return std::string("cannot ") + action + " " + utf8(path) + ": " + reason;
+    return std::string("cannot ") + action + " " + pathtext::toUtf8(path) + ": " + reason;
 }
 
 // Why the file system object cannot be used as a file. Empty when it can.
@@ -388,13 +384,13 @@ std::string whyNotFolder(Kind kind, const fs::path& bad)
 {
     switch (kind) {
     case Kind::Missing:
-        return utf8(bad) + " does not exist";
+        return pathtext::toUtf8(bad) + " does not exist";
     case Kind::Link:
-        return utf8(bad) + " is a link";
+        return pathtext::toUtf8(bad) + " is a link";
     case Kind::Unreadable:
-        return utf8(bad) + " cannot be accessed";
+        return pathtext::toUtf8(bad) + " cannot be accessed";
     default:
-        return utf8(bad) + " is not a folder";
+        return pathtext::toUtf8(bad) + " is not a folder";
     }
 }
 
@@ -486,15 +482,10 @@ bool isPlainRelative(const std::string& rel)
     // The system would cut the path at a zero byte.
     if (rel.empty() || rel.find('\0') != std::string::npos)
         return false;
-    try {
-        const fs::path path(std::u8string(rel.begin(), rel.end()));
-        return !path.has_root_path()
-            && std::none_of(path.begin(), path.end(),
-                            [](const fs::path& part) { return part == ".."; });
-    } catch (const std::system_error&) {
-        // Windows cannot name a file with bytes that are not UTF-8.
-        return false;
-    }
+    const std::optional<fs::path> path = pathtext::fromUtf8(rel);
+    return path && !path->has_root_path()
+        && std::none_of(path->begin(), path->end(),
+                        [](const fs::path& part) { return part == ".."; });
 }
 
 bool resolveInside(const fs::path& root, const fs::path& rel, fs::path& real, std::string& error)
@@ -769,7 +760,7 @@ bool moveAside(const Place& place, std::string& backupName, std::string& error)
         error = failed("move", path, ec.message());
         return false;
     }
-    backupName = utf8(backup.filename());
+    backupName = pathtext::toUtf8(backup.filename());
     return true;
 }
 
