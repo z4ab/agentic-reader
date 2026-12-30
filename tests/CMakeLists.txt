@@ -82,6 +82,15 @@ target_compile_definitions(test_pdf_document PRIVATE TEST_DATA_DIR="${CMAKE_CURR
 target_link_libraries(test_pdf_document PRIVATE doctest::doctest reader_core)
 add_test(NAME pdf_document COMMAND test_pdf_document)
 
+add_executable(test_pdf_links test_pdf_links.cpp)
+target_compile_definitions(test_pdf_links PRIVATE APP_SRC_DIR="${PROJECT_SOURCE_DIR}/app/src" TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+target_link_libraries(test_pdf_links PRIVATE doctest::doctest reader_core)
+add_test(NAME pdf_links COMMAND test_pdf_links)
+
+add_executable(test_pdf_links_hostile test_pdf_links_hostile.cpp)
+target_link_libraries(test_pdf_links_hostile PRIVATE doctest::doctest reader_core)
+add_test(NAME pdf_links_hostile COMMAND test_pdf_links_hostile)
+
 add_executable(test_pdf_view_nav test_pdf_view_nav.cpp)
 target_link_libraries(test_pdf_view_nav PRIVATE doctest::doctest reader_core)
 add_test(NAME pdf_view_nav COMMAND test_pdf_view_nav)

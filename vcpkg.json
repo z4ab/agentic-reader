@@ -6,7 +6,12 @@
     "doctest",
     "md4c",
     "nlohmann-json",
-    "poppler",
+    {
+      "name": "poppler",
+      "features": [
+        "private-api"
+      ]
+    },
     {
       "name": "wxwidgets",
       "features": [

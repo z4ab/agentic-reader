@@ -30,6 +30,7 @@ add_library(reader_core STATIC
     src/pdf/PageCache.cpp
     src/pdf/PageLayout.cpp
     src/pdf/PdfDocument.cpp
+    src/pdf/PdfLinks.cpp
     src/pdf/PdfView.cpp
     src/pdf/RenderWorker.cpp
     src/pdf/SearchWorker.cpp
