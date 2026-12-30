@@ -115,9 +115,10 @@ private:
     void showUsage();
     void onUsageTimer(wxTimerEvent& event);
 
-    // What the PDF view shows, for the chat's reader context. Loads the text
-    // of selected pages not rendered yet first.
-    readercontext::Snapshot readerSnapshot();
+    // What the PDF view shows, for the chat's reader context. With
+    // `loadSelection` it first loads the selected pages still missing, on this
+    // thread. Without it the selection holds the pages loaded so far.
+    readercontext::Snapshot readerSnapshot(bool loadSelection);
     // "Ask about selection" (Ctrl+Shift+A, the PDF context menu): quotes the
     // selection in the chat input. Does nothing without a selection.
     void askAboutSelection();

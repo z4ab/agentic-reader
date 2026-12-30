@@ -738,6 +738,9 @@ void MainFrame::buildLayout()
     m_pdfView->Bind(EVT_PDF_FILE_DROPPED, &MainFrame::onPathDropped, this);
     m_pdfView->Bind(EVT_PDF_SELECTION_CHANGED,
                     [this](wxCommandEvent&) { m_chat->updateContext(true); });
+    // The same selection with more text, so the x on the chip stays.
+    m_pdfView->Bind(EVT_PDF_SELECTION_LOADED,
+                    [this](wxCommandEvent&) { m_chat->updateContext(); });
     m_pdfView->setContextMenuHook([this](wxMenu& menu) {
         menu.Append(m_askAboutId, "&Ask about selection\tCtrl+Shift+A");
         menu.Enable(m_askAboutId, m_pdfView->hasSelection());
@@ -746,7 +749,7 @@ void MainFrame::buildLayout()
                   m_askAboutId);
     });
     m_chat = new ChatPanel(inner, *m_sidecar);
-    m_chat->setContextSource([this] { return readerSnapshot(); });
+    m_chat->setContextSource([this](bool loadSelection) { return readerSnapshot(loadSelection); });
 
     // Resizing the window grows or shrinks only the center pane.
     outer->SetSashGravity(0.0);
@@ -986,13 +989,14 @@ void MainFrame::onAbout(wxCommandEvent& /*event*/)
     wxAboutBox(info, this);
 }
 
-readercontext::Snapshot MainFrame::readerSnapshot()
+readercontext::Snapshot MainFrame::readerSnapshot(bool loadSelection)
 {
     readercontext::Snapshot view;
     view.file = m_pdfView->filePath();
     if (view.file.empty())
         return view;
-    m_pdfView->loadSelectionPages();
+    if (loadSelection)
+        m_pdfView->loadSelectionPages();
     view.currentPage = m_pdfView->currentPage();
     view.pageCount = m_pdfView->pageCount();
     view.selection = m_pdfView->selection();

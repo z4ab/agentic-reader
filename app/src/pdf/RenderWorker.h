@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 struct RenderRequest
@@ -25,6 +26,8 @@ struct RenderRequest
 
 // Payload of EVT_PAGE_RENDERED. `image` is invalid when the render failed.
 // `textBoxes` is set only when the request had withText and the document opened.
+// The result of requestText() has an invalid image, scale 0 and always
+// `textBoxes`, empty when the document did not open.
 struct RenderResult
 {
     int page;
@@ -42,6 +45,9 @@ wxDECLARE_EVENT(EVT_PAGE_RENDERED, wxThreadEvent);
 // `sink` as EVT_PAGE_RENDERED. It creates wxImage only, never wxBitmap. The
 // destructor stops the thread and joins it, so `sink` must outlive this object.
 // When the document cannot be opened, every result carries an invalid image.
+//
+// Two queues: renders, which are replaced as the view moves, and text pages,
+// which stay until they are served. A waiting render goes before any text page.
 class RenderWorker
 {
 public:
@@ -55,10 +61,21 @@ public:
     // equal to the one rendering now is dropped, since its result is on the way.
     void setRequests(std::vector<RenderRequest> requests);
 
-    // Drops every pending request. The page rendering now still posts its result.
+    // Drops every pending render. The page rendering now still posts its result.
     void clear();
 
+    // Adds `pages` to the text queue, served in order. A page already queued
+    // keeps its place and gives one result, for the newest generation asked. A
+    // page being read now is added only for a newer generation.
+    void requestText(std::vector<int> pages, unsigned generation);
+
 private:
+    struct TextRequest
+    {
+        int page;
+        unsigned generation;
+    };
+
     void run();
 
     wxEvtHandler* m_sink;
@@ -69,6 +86,10 @@ private:
     std::condition_variable m_wake;
     std::deque<RenderRequest> m_queue;
     std::optional<RenderRequest> m_current;
+    // Pages in m_textQueue are unique. m_textGenerations has the same pages.
+    std::deque<int> m_textQueue;
+    std::unordered_map<int, unsigned> m_textGenerations;
+    std::optional<TextRequest> m_currentText;
     bool m_stop = false;
 
     // Declared last so it starts after the members above exist.

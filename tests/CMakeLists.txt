@@ -263,6 +263,16 @@ target_compile_definitions(test_text_layer PRIVATE TEST_DATA_DIR="${CMAKE_CURREN
 target_link_libraries(test_text_layer PRIVATE doctest::doctest reader_core)
 add_test(NAME text_layer COMMAND test_text_layer)
 
+add_executable(test_text_requests test_text_requests.cpp)
+target_compile_definitions(test_text_requests PRIVATE TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+target_link_libraries(test_text_requests PRIVATE doctest::doctest nlohmann_json::nlohmann_json reader_core)
+add_test(NAME text_requests COMMAND test_text_requests)
+
+add_executable(test_text_requests_view test_text_requests_view.cpp)
+target_compile_definitions(test_text_requests_view PRIVATE TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+target_link_libraries(test_text_requests_view PRIVATE doctest::doctest reader_core)
+add_test(NAME text_requests_view COMMAND test_text_requests_view)
+
 add_executable(test_tool_format test_tool_format.cpp)
 target_link_libraries(test_tool_format PRIVATE doctest::doctest reader_core)
 add_test(NAME tool_format COMMAND test_tool_format)

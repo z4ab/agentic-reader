@@ -48,6 +48,7 @@ add_library(reader_core STATIC
     src/pdf/RenderWorker.cpp
     src/pdf/SearchWorker.cpp
     src/pdf/Selection.cpp
+    src/pdf/SelectionLoader.cpp
     src/pdf/TextLayer.cpp
     src/pdf/ViewNav.cpp
     src/project/DownloadDialog.cpp
