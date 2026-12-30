@@ -75,7 +75,13 @@ Open Edit > Preferences to set up Claude:
 
 Each question sends the conversation so far, so the app keeps the fixed part of the prompt small and asks for the 1-hour prompt cache. To choose the cache yourself, set `CLAUDE_CODE_PROMPT_CACHE_TTL`, `FORCE_PROMPT_CACHING_5M` or `DISABLE_PROMPT_CACHING`. Skills in a project's `.claude/skills` are not loaded.
 
-`scripts/usage_check.py PROJECT` asks three short questions about one page and prints the tokens, cost and tools of each reply. It uses your Claude login.
+`scripts/usage_check.py PROJECT` asks three short questions about one page and prints the tokens, cost and tools of each reply. With `--check all` it asks five and checks which pages Claude reads. It uses your Claude login.
+
+### Lower usage
+
+- Stay in one chat for one document. Claude can then answer from pages it has already read.
+- Start a new chat for another document, so its questions do not send the old conversation.
+- Pick a smaller model in Edit > Preferences for simple questions.
 
 ## Projects
 
