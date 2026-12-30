@@ -124,7 +124,7 @@ double msSince(Clock::time_point from, Clock::time_point to)
     return std::chrono::duration<double, std::milli>(to - from).count();
 }
 
-bool near(double a, double b, double tol)
+bool isNear(double a, double b, double tol)
 {
     return std::abs(a - b) <= tol + 1e-9;
 }
@@ -318,9 +318,9 @@ TEST_CASE("find match rects are in page points from the top-left like text boxes
         REQUIRE(results[0].matches.size() == 1);
         const RectPts& r = results[0].matches[0];
         // Starts where the box "zebra." starts, same line, a little narrower (no ".").
-        CHECK(near(r.x, 144.348, 0.5));
-        CHECK(near(r.y, 184.633, 0.5));
-        CHECK(near(r.h, 10.616, 0.5));
+        CHECK(isNear(r.x, 144.348, 0.5));
+        CHECK(isNear(r.y, 184.633, 0.5));
+        CHECK(isNear(r.h, 10.616, 0.5));
         CHECK(r.w > 20.0);
         CHECK(r.w < 30.567);
     }

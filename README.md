@@ -24,6 +24,8 @@ cmake -B build -S . -G Ninja -DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsys
 cmake --build build
 ```
 
+The default is an optimised build with debug symbols (`RelWithDebInfo`). Add `-DCMAKE_BUILD_TYPE=Debug` to the first command for a Debug build.
+
 Set up the sidecar:
 
 ```

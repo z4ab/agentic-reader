@@ -99,7 +99,7 @@ std::unique_ptr<PdfDocument> openDocument(const fs::path& path)
     return doc;
 }
 
-bool near(double a, double b)
+bool isNear(double a, double b)
 {
     return std::abs(a - b) <= kTolerancePts;
 }
@@ -245,7 +245,7 @@ void checkTarget(const std::optional<PdfTarget>& target, int page, std::optional
     REQUIRE(target->y.has_value() == y.has_value());
     if (y) {
         INFO("y " << *target->y << ", expected " << *y);
-        CHECK(near(*target->y, *y));
+        CHECK(isNear(*target->y, *y));
     }
 }
 
@@ -253,10 +253,10 @@ void checkRect(const RectPts& rect, const RectPts& expected)
 {
     INFO("rect " << rect.x << " " << rect.y << " " << rect.w << " " << rect.h << ", expected "
                  << expected.x << " " << expected.y << " " << expected.w << " " << expected.h);
-    CHECK(near(rect.x, expected.x));
-    CHECK(near(rect.y, expected.y));
-    CHECK(near(rect.w, expected.w));
-    CHECK(near(rect.h, expected.h));
+    CHECK(isNear(rect.x, expected.x));
+    CHECK(isNear(rect.y, expected.y));
+    CHECK(isNear(rect.w, expected.w));
+    CHECK(isNear(rect.h, expected.h));
 }
 
 struct ExpectedLink
