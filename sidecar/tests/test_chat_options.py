@@ -21,7 +21,8 @@ Checked on claude-agent-sdk 0.2.164 with CLI 2.1.292 and a local stub API:
 - `options.env` overrides the inherited environment. So a value set there
   without looking at os.environ would beat the user's own.
 - ResultMessage.usage covers one reply. total_cost_usd is a running total for
-  the CLI process.
+  the chat. The sidecar turns it into the cost of one reply (M18.3,
+  test_chat_cost.py).
 
 Interfaces chosen where the spec is silent:
 
@@ -41,7 +42,7 @@ Interfaces chosen where the spec is silent:
    Counts are plain integers, and a count missing from `usage` is 0. The
    cost has at least 4 decimals. Tools are in the order used, and `-` stands
    for none. More text may follow on the line, and other lines may be printed.
-7. `cost` is the reply's own cost: `cost_usd` minus the one of the reply before.
+7. `cost` is `cost_usd` as the sidecar sends it, the cost of that reply (M18.3).
 8. It exits 0 after three results. It exits non-zero, without waiting for the
    timeout, when a reply ends with an error or the sidecar stops. Wrong
    arguments exit 2, before a sidecar starts.
@@ -282,7 +283,7 @@ USAGE = [
     {"input_tokens": 15, "cache_creation_input_tokens": 606, "cache_read_input_tokens": 37007, "output_tokens": 88},
     {"input_tokens": 19, "output_tokens": 121},
 ]
-COST = [0.05, 0.0625, 0.07]  # a running total, as the CLI reports it
+COST = [0.05, 0.0125, 0.0075]  # of each reply, as PROTOCOL.md defines it
 TOOLS = [["Glob", "Read"], [], ["Grep"]]
 
 def send(**message):

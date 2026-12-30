@@ -9,6 +9,7 @@ import asyncio
 import logging
 import math
 import os
+import re
 import traceback
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -40,6 +41,8 @@ CACHE_TTL_ENV = "CLAUDE_CODE_PROMPT_CACHE_TTL"
 USER_CACHE_ENVS = (CACHE_TTL_ENV, "FORCE_PROMPT_CACHING_5M", "DISABLE_PROMPT_CACHING")
 MAX_INPUT_CHARS = 500
 TRUNCATED = " [truncated]"
+COST_TIMEOUT = 2.0  # seconds
+TOTAL_COST = re.compile(r"Total cost:\s+\$(\d+(?:\.\d+)?)")
 
 ClientFactory = Callable[[ClaudeAgentOptions], Any]
 """Makes a client from options. claude_agent_sdk.ClaudeSDKClient in production."""
@@ -134,8 +137,29 @@ def rate_limits(raw: dict[str, Any]) -> RateLimits | None:
     return RateLimits(five_hour=five_hour, seven_day=seven_day)
 
 
-def to_outbound(chat_id: str, message: Any) -> Iterator[Outbound]:
+async def session_cost(client: Any) -> float | None:
+    """The chat's total cost that the CLI starts from, or None when it does not say.
+
+    A resumed CLI goes on from the total it last saved, which can be older
+    than the last one it reported. Only the CLI knows it. ClaudeSDKClient has
+    no public method for this request, so it goes through the private `_query`.
+    The CLI answers without a network call. The text has 4 decimals up to
+    $0.50 and 2 above.
+    """
+    try:
+        async with asyncio.timeout(COST_TIMEOUT):
+            answer = await client._query._send_control_request({"subtype": "get_session_cost"})
+        return float(TOTAL_COST.search(answer["text"])[1])
+    except Exception as exc:
+        # Any failure is fine here: the reply matters more than its cost.
+        log.warning("the CLI did not give its total cost: %s", type(exc).__name__)
+        return None
+
+
+def to_outbound(chat_id: str, message: Any, cost_usd: float = 0.0) -> Iterator[Outbound]:
     """The protocol messages for one SDK message. Most SDK messages map to none.
+
+    `cost_usd` is the cost of the reply that a ResultMessage ends.
 
     Reply text comes only from stream events. The TextBlocks of an
     AssistantMessage repeat text that already streamed.
@@ -154,7 +178,7 @@ def to_outbound(chat_id: str, message: Any) -> Iterator[Outbound]:
             chat_id=chat_id,
             session_id=message.session_id,
             usage=message.usage or {},
-            cost_usd=message.total_cost_usd or 0.0,
+            cost_usd=cost_usd,
         )
     elif isinstance(message, RateLimitEvent):
         limits = rate_limits(message.rate_limit_info.raw)
@@ -179,6 +203,8 @@ class Chat:
         self._reply: asyncio.Task[None] | None = None
         # The newest session_id the CLI reported, for a reconnect.
         self._session_id: str | None = None
+        # The CLI's running total, which its next result is compared with.
+        self._total_cost = 0.0
 
     @property
     def busy(self) -> bool:
@@ -199,6 +225,10 @@ class Chat:
         try:
             if not self._connected:
                 await self.client.connect()
+                restored = await session_cost(self.client)
+                if restored is not None:
+                    self._total_cost = restored
+                # Set last, so an interrupt until here only stops the query.
                 self._connected = True
             if self._interrupted:
                 # Interrupted while connecting, so the query is never sent.
@@ -210,6 +240,7 @@ class Chat:
                 session_id = getattr(message, "session_id", None)
                 if isinstance(session_id, str) and session_id:
                     self._session_id = session_id
+                cost = self._reply_cost(message) if isinstance(message, ResultMessage) else 0.0
                 failure = failure or turn_kind(message)
                 if isinstance(message, ResultMessage) and failure is not None:
                     reported = message.is_error and not (self._interrupted and failure == "result")
@@ -220,7 +251,7 @@ class Chat:
                         log.error("chat %s: reply failed with an error result, kind %s", self.chat_id, failure)
                         await self._send_error(turn_message(failure, message), seq, kind=failure)
                         return
-                for out in to_outbound(self.chat_id, message):
+                for out in to_outbound(self.chat_id, message, cost):
                     await self._writer.send(out)
                     produced = produced or isinstance(out, (TextDelta, ToolUse))
                 ended = isinstance(message, ResultMessage)
@@ -242,6 +273,14 @@ class Chat:
                 await self._send_error(turn_message(failure, None), seq, kind=failure)
             else:
                 await self._send_error("reply ended without a result", seq)
+
+    def _reply_cost(self, message: ResultMessage) -> float:
+        """The cost of the reply that `message` ends. Moves the total on, so call it once per result."""
+        if message.total_cost_usd is None:
+            return 0.0
+        cost = max(0.0, message.total_cost_usd - self._total_cost)
+        self._total_cost = message.total_cost_usd
+        return cost
 
     async def _fail(self, exc: Exception, seq: int | None) -> None:
         """Send the error for `exc`. A chat whose CLI is gone leaves the registry first.

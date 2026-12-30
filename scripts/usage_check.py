@@ -102,14 +102,12 @@ def ask_all(stdin: IO[bytes], lines: "queue.Queue[bytes]", project: Path, contex
     chat_id = str(uuid.uuid4())
     send(stdin, type="open_project", path=str(project), seq=1)
     send(stdin, type="new_chat", chat_id=chat_id, seq=2)
-    total = 0.0
     for number, question in enumerate(QUESTIONS, 1):
         send(stdin, type="prompt", chat_id=chat_id, text=question, context=context, seq=number + 2)
         result, tools, text = read_reply(lines, chat_id, timeout)
         usage = result.get("usage") or {}
         counts = " ".join(f"{name}={usage.get(key) or 0}" for name, key in COUNTS.items())
-        # cost_usd is a running total for the chat's CLI process.
-        cost, total = (result.get("cost_usd") or total) - total, result.get("cost_usd") or total
+        cost = result.get("cost_usd") or 0.0
         print(f"reply {number}: {counts} cost=${cost:.4f} tools={','.join(tools) or '-'}")
         print(f"# {text!r}", flush=True)
 
