@@ -325,6 +325,12 @@ wxString SidecarClient::locateCommand()
 #endif
     if (exe.FileExists())
         return "\"" + exe.GetFullPath() + "\"";
+#if defined(__WINDOWS__) || defined(__WXOSX__)
+    // Packages keep the whole sidecar folder there.
+    exe.AppendDir("reader-sidecar");
+    if (exe.FileExists())
+        return "\"" + exe.GetFullPath() + "\"";
+#endif
 #ifdef __LINUX__
     // Packages keep the whole sidecar folder in PREFIX/lib, next to PREFIX/bin.
     exe.RemoveLastDir();

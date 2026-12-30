@@ -1,3 +1,5 @@
+# vcpkg's own poppler 26.4.0#1, plus the `tools` feature (tools-pdftoppm-only.patch and the `tools`
+# lines here and in vcpkg.json). Keep the feature when you update or remove this copy.
 string(REGEX REPLACE "^([0-9]+)[.]([0-9][.])" "\\1.0\\2" POPPLER_VERSION "${VERSION}")
 vcpkg_from_gitlab(
     GITLAB_URL https://gitlab.freedesktop.org
@@ -10,6 +12,7 @@ vcpkg_from_gitlab(
         export-unofficial-poppler.patch
         private-namespace.patch
         fix-incomplete-types.patch # Define the Array-owning constructor where Array is complete.
+        tools-pdftoppm-only.patch # The `tools` feature builds no other program.
 )
 
 set(POPPLER_PC_REQUIRES "freetype2 libjpeg libopenjp2 libpng libtiff-4 poppler-vcpkg-iconv")
@@ -27,6 +30,7 @@ vcpkg_check_features(OUT_FEATURE_OPTIONS FEATURE_OPTIONS
         private-api ENABLE_UNSTABLE_API_ABI_HEADERS
         qt          ENABLE_QT6
         qt          VCPKG_LOCK_FIND_PACKAGE_Qt6
+        tools       ENABLE_UTILS
         zlib        ENABLE_ZLIB_UNCOMPRESS
 )
 if("fontconfig" IN_LIST FEATURES)
@@ -67,7 +71,6 @@ vcpkg_cmake_configure(
         -DBUILD_QT6_TESTS=OFF
         -DBUILD_CPP_TESTS=OFF
         -DBUILD_MANUAL_TESTS=OFF
-        -DENABLE_UTILS=OFF
         -DENABLE_GOBJECT_INTROSPECTION=OFF
         -DENABLE_QT5=OFF
         -DENABLE_RELOCATABLE=OFF # https://gitlab.freedesktop.org/poppler/poppler/-/issues/1209
@@ -104,6 +107,10 @@ if(NOT VCPKG_BUILD_TYPE)
 endif()
 vcpkg_fixup_pkgconfig()
 vcpkg_copy_pdbs()
+
+if("tools" IN_LIST FEATURES)
+    vcpkg_copy_tools(TOOL_NAMES pdftoppm AUTO_CLEAN)
+endif()
 
 file(REMOVE_RECURSE "${CURRENT_PACKAGES_DIR}/debug/include")
 

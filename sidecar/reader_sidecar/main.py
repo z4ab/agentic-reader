@@ -12,7 +12,7 @@ from claude_agent_sdk import ClaudeSDKClient
 
 from . import __version__
 from .chats import ChatError, Chats, ClientFactory
-from .cli import restore_library_path
+from .cli import add_tools_to_path, restore_library_path
 from .io import READER_THREAD, Writer, setup_streams, start_reader
 from .protocol import (
     ChatStarted,
@@ -161,6 +161,7 @@ async def _main(stdin: BinaryIO, stdout: BinaryIO) -> int:
 def run() -> int:
     """Console script `reader-sidecar`. Returns the process exit code."""
     restore_library_path()
+    add_tools_to_path()
     setup_streams(sys.stdin, sys.stdout)
     _setup_logging()
     code = 1

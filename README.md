@@ -43,9 +43,22 @@ flatpak-builder --user --install --install-deps-from=flathub --force-clean build
 flatpak run io.github.zaid.AgenticReader
 ```
 
+## Installer (Windows)
+
+Needs [Inno Setup](https://jrsoftware.org/isinfo.php) 6.3+, whose installer does not put `ISCC` on `PATH`. The path below is its default for all users. In an x64 Visual Studio developer prompt with PowerShell, after the CMake build and the sidecar's `pip install -e '.[build]'`:
+
+```
+python sidecar\scripts\build_binary.py
+.\packaging\windows\stage.ps1
+Copy-Item sidecar\dist\reader-sidecar\* build-windows\reader-sidecar -Recurse
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=0.1.0 packaging\windows\agentic-reader.iss
+```
+
+The installer lands in `build-windows\installer`. It installs for the current user and needs no admin rights. The `installer` job in `.github/workflows/build.yml` does the same and tests the result. It signs the app, the uninstaller and the installer if the repository has the secrets `WINDOWS_CERT_PFX` (the `.pfx` file in base64) and `WINDOWS_CERT_PASSWORD`.
+
 ## Run
 
-The app looks for a `reader-sidecar` executable next to itself, then on Linux in `../lib/agentic-reader/reader-sidecar/`. From a source build, point it at the venv instead:
+The app looks for a `reader-sidecar` executable next to itself (on macOS in `Contents/Resources`), then in a `reader-sidecar` folder there. On Linux it looks in `../lib/agentic-reader/reader-sidecar/` instead of that folder. From a source build, point it at the venv instead:
 
 ```
 READER_SIDECAR_CMD=$PWD/sidecar/.venv/bin/reader-sidecar ./build/app/agentic-reader [file.pdf]
@@ -97,5 +110,5 @@ MyProject/
 | `sidecar/` | Python sidecar. Protocol in `sidecar/PROTOCOL.md` |
 | `tests/` | doctest suites, test PDFs, acceptance steps |
 | `scripts/` | headless screenshot and clean-environment helpers |
-| `packaging/` | Flatpak manifest, desktop entry, icon |
+| `packaging/` | Flatpak manifest, desktop entry, icon, Windows installer script |
 | `tasks/` | milestone task files and agent workflow docs |

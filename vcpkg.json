@@ -9,7 +9,11 @@
     {
       "name": "poppler",
       "features": [
-        "private-api"
+        "private-api",
+        {
+          "name": "tools",
+          "platform": "windows | osx"
+        }
       ]
     },
     {
