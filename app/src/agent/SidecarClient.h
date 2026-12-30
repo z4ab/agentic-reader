@@ -48,7 +48,8 @@ public:
 
     // The sidecar command line, or an empty string when none is found:
     // READER_SIDECAR_CMD when set, else a `reader-sidecar` executable next to
-    // the app binary (Contents/Resources on macOS).
+    // the app binary (Contents/Resources on macOS), else on Linux the packaged
+    // folder ../lib/agentic-reader/reader-sidecar/.
     static wxString locateCommand();
 
     // Starts the sidecar. Returns false, and starts nothing, when

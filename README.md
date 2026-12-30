@@ -29,14 +29,23 @@ The default is an optimised build with debug symbols (`RelWithDebInfo`). Add `-D
 Set up the sidecar:
 
 ```
-cd sidecar
-python -m venv .venv
-.venv/bin/pip install -e '.[dev]'
+(cd sidecar && python -m venv .venv && .venv/bin/pip install -e '.[dev]')
+```
+
+## Flatpak (Linux)
+
+Needs `flatpak` and `flatpak-builder`. It builds wxWidgets and Poppler too, so the first run takes a while.
+
+```
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+(cd sidecar && .venv/bin/pip install -e '.[build]' && .venv/bin/python scripts/build_binary.py)
+flatpak-builder --user --install --install-deps-from=flathub --force-clean build-flatpak packaging/linux/io.github.zaid.AgenticReader.yml
+flatpak run io.github.zaid.AgenticReader
 ```
 
 ## Run
 
-The app looks for a `reader-sidecar` executable next to itself. From a source build, point it at the venv instead:
+The app looks for a `reader-sidecar` executable next to itself, then on Linux in `../lib/agentic-reader/reader-sidecar/`. From a source build, point it at the venv instead:
 
 ```
 READER_SIDECAR_CMD=$PWD/sidecar/.venv/bin/reader-sidecar ./build/app/agentic-reader [file.pdf]
@@ -88,4 +97,5 @@ MyProject/
 | `sidecar/` | Python sidecar. Protocol in `sidecar/PROTOCOL.md` |
 | `tests/` | doctest suites, test PDFs, acceptance steps |
 | `scripts/` | headless screenshot and clean-environment helpers |
+| `packaging/` | Flatpak manifest, desktop entry, icon |
 | `tasks/` | milestone task files and agent workflow docs |

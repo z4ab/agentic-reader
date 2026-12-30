@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Agentic Reader
+GenericName=PDF Reader
+Comment=Read PDFs and ask Claude about them
+Exec=agentic-reader %f
+Icon=io.github.zaid.AgenticReader
+Terminal=false
+Categories=Office;Viewer;
+Keywords=PDF;document;reader;chat;
+MimeType=application/pdf;
