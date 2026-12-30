@@ -1,7 +1,7 @@
 """The <reader_context> block that starts each prompt.
 
-It tells Claude what the user sees: the open file, the page, and the
-selected text. READER_PROMPT explains the block to Claude.
+It tells Claude what the user sees: the open file, the page, the selected
+text, and what an image beside the prompt shows. READER_PROMPT explains the block to Claude.
 """
 
 import re
@@ -39,6 +39,8 @@ def build_prefix(context: Context | None, root: Path | None = None) -> str:
         if len(selection) > MAX_SELECTION_CHARS:
             selection = selection[:MAX_SELECTION_CHARS] + TRUNCATED
         lines.append(f'selection: "{selection}"')
+    if _present(context.image_label):
+        lines.append(f"image: {context.image_label}")
     if not lines:
         return ""
     return "<reader_context>\n" + "".join(line + "\n" for line in lines) + "</reader_context>\n"

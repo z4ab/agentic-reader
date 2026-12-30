@@ -42,10 +42,11 @@ Sends a user message to a chat. The reply streams back as `text_delta` and `tool
 | `chat_id` | string | Chat from `new_chat` or `resume_chat`. |
 | `text` | string | The user's message. |
 | `context` | object or null | What the user is looking at. See the context object below. |
+| `image` | string or null | One PNG file as standard base64, without a `data:` prefix or line breaks. At most 5,000,000 characters. Claude gets it before `text`, in the same message. A bad image gets an `error` of kind `image`. |
 | `seq` | integer or null | Echoed in errors. |
 
 ```json
-{"type":"prompt","chat_id":"6f1c2a52-3b8e-4d1a-9a57-0c2b9a1e4f10","text":"Explain this paragraph.","context":{"file":"papers/attention.pdf","page":12,"page_count":15,"selection":"Scaled dot-product attention"},"seq":4}
+{"type":"prompt","chat_id":"6f1c2a52-3b8e-4d1a-9a57-0c2b9a1e4f10","text":"Explain this paragraph.","context":{"file":"papers/attention.pdf","page":12,"page_count":15,"selection":"Scaled dot-product attention","image_label":"page 12 of attention.pdf"},"image":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR42mP4DwABAQEAHLCMmQAAAABJRU5ErkJggg==","seq":4}
 ```
 
 ### Context object
@@ -58,6 +59,7 @@ The `context` field of `prompt`. Every field is optional.
 | `page` | integer or null | Current page, 1-based. |
 | `page_count` | integer or null | Number of pages in the file. |
 | `selection` | string or null | Selected text. |
+| `image_label` | string or null | What the `image` of the prompt shows, such as `page 3 of slides.pdf`. |
 
 ### `new_chat`
 
@@ -247,9 +249,10 @@ Error kinds:
 - `chat_exists`: `new_chat` or `resume_chat` with a `chat_id` that is already open.
 - `unknown_chat`: the `chat_id` is not open. A chat closes when another project opens, when its CLI process fails or when its saved session is gone.
 - `busy`: a `prompt` while the chat's reply is still running.
+- `image`: the `image` of a `prompt` is not a string, is too long, is not valid base64 or is not a PNG file. Nothing was sent to Claude, and the chat stays open.
 - `interrupted`: the reply stopped after an `interrupt`.
 - `cli_missing`: the agent CLI was not found. The chat is closed.
-- `process`: the agent CLI process failed or could not be reached. The chat is closed.
+- `process`: the agent CLI process failed, could not be reached or wrote output that cannot be read. The chat is closed.
 - `session_missing`: the CLI found no saved session for the `session_id` of `resume_chat`. The chat is closed, and resuming the session again fails the same way.
 - `result`: the reply ended with an error result, such as hitting the turn limit. `message` names its `terminal_reason`. If the CLI process exited, the chat is closed.
 - `auth`: the API key is missing or invalid. Like `rate_limit`, also sent in place of `result` when the CLI rejected the request and the reply sent no `text_delta` or `tool_use`.

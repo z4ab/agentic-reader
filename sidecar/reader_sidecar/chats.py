@@ -6,13 +6,13 @@ a reply streams.
 """
 
 import asyncio
+import base64
 import json
 import logging
 import math
 import os
 import re
-import traceback
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterable, AsyncIterator, Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +31,7 @@ from .context import build_prefix, disarm_mentions
 from .errors import CRASH_TYPES, SESSION_MISSING, error_kind, error_message, redact, turn_kind, turn_message
 from .instructions import project_instructions, remove_prompt_file, write_prompt_file
 from .io import Writer
+from .logs import guard_logs, safe_traceback
 from .permissions import Permissions
 from .prompts import READER_PROMPT
 from .protocol import Context, Error, Outbound, RateLimits, Result, TextDelta, ToolUse
@@ -56,13 +57,21 @@ USER_CACHE_ENVS = (CACHE_TTL_ENV, "FORCE_PROMPT_CACHING_5M", "DISABLE_PROMPT_CAC
 PROMPT_FILE_ARG = "append-system-prompt-file"
 MAX_INPUT_CHARS = 500
 TRUNCATED = " [truncated]"
+MAX_IMAGE_CHARS = 5_000_000  # of base64 text
+# The longest line of CLI output. The result of reading an image passes the SDK's 1 MiB.
+MAX_LINE_CHARS = 32 * 1024 * 1024
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 COST_TIMEOUT = 2.0  # seconds
 TOTAL_COST = re.compile(r"Total cost:\s+\$(\d+(?:\.\d+)?)")
 
 ClientFactory = Callable[[ClaudeAgentOptions], Any]
 """Makes a client from options. claude_agent_sdk.ClaudeSDKClient in production."""
 
+Query = str | AsyncIterable[dict[str, Any]]
+"""What ClaudeSDKClient.query takes: the text, or the messages when there is an image."""
+
 log = logging.getLogger(__name__)
+guard_logs()
 
 
 class ChatError(Exception):
@@ -119,6 +128,7 @@ def chat_options(root: Path, session_id: str | None, can_use_tool: CanUseTool) -
         skills=[],
         env=cache_env() | GUARD_ENV,
         can_use_tool=can_use_tool,
+        max_buffer_size=MAX_LINE_CHARS,
         resume=session_id,
         model=os.environ.get(MODEL_ENV) or None,
     )
@@ -139,6 +149,27 @@ def truncate_input(tool_input: dict[str, Any]) -> dict[str, Any]:
         else value
         for key, value in tool_input.items()
     }
+
+
+def check_image(image: Any) -> None:
+    """Raise ChatError unless `image` is a PNG file as base64. The message holds none of its data."""
+    if not isinstance(image, str):
+        raise ChatError("image", "the image is not a string")
+    if len(image) > MAX_IMAGE_CHARS:
+        raise ChatError("image", "the image is too large")
+    try:
+        data = base64.b64decode(image, validate=True)
+    except ValueError:
+        raise ChatError("image", "the image is not valid base64") from None
+    if not data.startswith(PNG_SIGNATURE):
+        raise ChatError("image", "the image is not a PNG file")
+
+
+async def image_message(image: str, text: str) -> AsyncIterator[dict[str, Any]]:
+    """The one user message of a prompt with an image, which a string query cannot hold."""
+    source = {"type": "base64", "media_type": "image/png", "data": image}
+    content = [{"type": "image", "source": source}, {"type": "text", "text": text}]
+    yield {"type": "user", "message": {"role": "user", "content": content}, "parent_tool_use_id": None}
 
 
 def is_number(value: Any) -> bool:
@@ -247,16 +278,16 @@ class Chat:
     def busy(self) -> bool:
         return self._reply is not None and not self._reply.done()
 
-    def start_reply(self, text: str, seq: int | None) -> None:
-        self._reply = asyncio.create_task(self._run_reply(text, seq), name=f"reply {self.chat_id}")
+    def start_reply(self, query: Query, seq: int | None) -> None:
+        self._reply = asyncio.create_task(self._run_reply(query, seq), name=f"reply {self.chat_id}")
 
-    async def _run_reply(self, text: str, seq: int | None) -> None:
+    async def _run_reply(self, query: Query, seq: int | None) -> None:
         try:
-            await self._reply_once(text, seq)
+            await self._reply_once(query, seq)
         finally:
             self._interrupted = False
 
-    async def _reply_once(self, text: str, seq: int | None) -> None:
+    async def _reply_once(self, query: Query, seq: int | None) -> None:
         failure: str | None = None
         produced = False  # a text_delta or tool_use was sent
         try:
@@ -271,7 +302,7 @@ class Chat:
                 # Interrupted while connecting, so the query is never sent.
                 await self._send_error("reply interrupted", seq, kind="interrupted")
                 return
-            await self.client.query(text)
+            await self.client.query(query)
             ended = False
             async for message in self.client.receive_response():
                 session_id = getattr(message, "session_id", None)
@@ -327,16 +358,17 @@ class Chat:
     async def _fail(self, exc: Exception, seq: int | None) -> None:
         """Send the error for `exc`. A chat whose CLI is gone leaves the registry first.
 
-        The log and the message hold no environment values. The message holds
-        no SDK text at all.
+        The log and the message hold no environment values and no SDK text.
         """
         kind = error_kind(exc)
-        detail = redact("".join(traceback.format_exception(exc)))
-        log.error("chat %s: reply failed, kind %s\n%s", self.chat_id, kind, detail.rstrip())
+        message = error_message(exc, kind)
+        log.error(
+            "chat %s: reply failed, kind %s: %s\n%s", self.chat_id, kind, message, redact(safe_traceback(exc))
+        )
         crashed = isinstance(exc, CRASH_TYPES)
         if crashed:
             self._on_crash(self)
-        await self._send_error(error_message(exc, kind), seq, kind=kind)
+        await self._send_error(message, seq, kind=kind)
         if crashed:
             await self._disconnect_closed()
 
@@ -425,20 +457,25 @@ class Chats:
             drop_prompt_file(chat.client.options)
             log.info("chat %s: removed after its CLI failed", chat.chat_id)
 
-    def prompt(self, chat_id: str, text: str, context: Context | None, seq: int | None) -> None:
+    def prompt(
+        self, chat_id: str, text: str, context: Context | None, seq: int | None, image: str | None = None
+    ) -> None:
         """Start a reply in the background. Raises ChatError if the chat cannot take it.
 
         The query is the reader_context block for `context`, then `text`.
-        No `@` in it attaches a file.
+        No `@` in it attaches a file. `image` goes before it in the same message.
         """
         chat = self._get(chat_id)
         if chat.busy:
             raise ChatError("busy", "chat is busy")
+        if image is not None:
+            check_image(image)
         prefix = build_prefix(context, self._root)
         if prefix:
             # DEBUG only: the block holds what the user is reading.
             log.debug("chat %s: reader context\n%s", chat_id, prefix.rstrip("\n"))
-        chat.start_reply(disarm_mentions(prefix + text), seq)
+        query = disarm_mentions(prefix + text)
+        chat.start_reply(query if image is None else image_message(image, query), seq)
 
     async def interrupt(self, chat_id: str) -> None:
         await self._get(chat_id).interrupt()
@@ -464,4 +501,4 @@ class Chats:
         outcomes = await asyncio.gather(*(chat.close() for chat in chats), return_exceptions=True)
         for chat, outcome in zip(chats, outcomes):
             if isinstance(outcome, Exception):
-                log.error("chat %s: close failed", chat.chat_id, exc_info=outcome)
+                log.error("chat %s: close failed\n%s", chat.chat_id, safe_traceback(outcome))

@@ -14,6 +14,7 @@ from . import __version__, pdf_tools
 from .chats import ChatError, Chats, ClientFactory
 from .cli import add_tools_to_path, is_frozen, restore_library_path
 from .io import READER_THREAD, Writer, setup_streams, start_reader
+from .logs import safe_traceback
 from .protocol import (
     ChatStarted,
     Error,
@@ -52,7 +53,7 @@ class Router:
 
     async def prompt(self, msg: Prompt) -> None:
         await self._report_pdf_tools()
-        self._chats.prompt(msg.chat_id, msg.text, msg.context, msg.seq)
+        self._chats.prompt(msg.chat_id, msg.text, msg.context, msg.seq, msg.image)
 
     async def new_chat(self, msg: NewChat) -> None:
         self._chats.add(msg.chat_id, session_id=None)
@@ -119,8 +120,8 @@ async def _handle(line: bytes, writer: Writer, router: Any) -> None:
         await writer.send(
             Error(chat_id=getattr(msg, "chat_id", None), kind=exc.kind, message=str(exc), seq=msg.seq)
         )
-    except Exception:
-        log.exception("%s handler failed", msg.type)
+    except Exception as exc:
+        log.error("%s handler failed\n%s", msg.type, safe_traceback(exc))
         await writer.send(
             Error(
                 chat_id=getattr(msg, "chat_id", None),
@@ -179,9 +180,9 @@ def run() -> int:
     code = 1
     try:
         code = asyncio.run(_main(sys.stdin.buffer, sys.stdout.buffer))
-    except Exception:
+    except Exception as exc:
         # Such as BrokenPipeError when the app closed stdout.
-        log.exception("sidecar stopped on an error")
+        log.error("sidecar stopped on an error\n%s", safe_traceback(exc))
     finally:
         if any(thread.name == READER_THREAD for thread in threading.enumerate()):
             # After SIGTERM or an error the reader thread is still in readline

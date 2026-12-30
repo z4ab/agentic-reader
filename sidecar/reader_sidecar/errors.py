@@ -12,6 +12,7 @@ from typing import Any
 
 from claude_agent_sdk import (
     CLIConnectionError,
+    CLIJSONDecodeError,
     CLINotFoundError,
     ProcessError,
     RateLimitEvent,
@@ -27,9 +28,10 @@ RATE_LIMIT = "rate_limit"
 SESSION_MISSING = "session_missing"
 INTERNAL = "internal"
 
-# Exceptions after which the CLI process is gone. The chat must be recreated
-# with resume_chat.
-CRASH_TYPES = (CLIConnectionError, ProcessError)
+# Exceptions after which the CLI process is gone or the SDK no longer reads its
+# output, as after a line that is too long, broken or not UTF-8. The chat must be
+# recreated with resume_chat.
+CRASH_TYPES = (CLIConnectionError, ProcessError, CLIJSONDecodeError, UnicodeDecodeError)
 
 # Signals of an auth failure or a rate limit in SDK text. The CLI reports an
 # API error as `API Error: <status> <JSON body>`.
@@ -69,7 +71,7 @@ def error_kind(exc: BaseException) -> str:
         if _SESSION_TEXT.search(text):
             return SESSION_MISSING
         return RESULT if isinstance(exc, ResultError) else PROCESS
-    if isinstance(exc, CLIConnectionError):
+    if isinstance(exc, CRASH_TYPES):
         return PROCESS
     return INTERNAL
 
