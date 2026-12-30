@@ -33,6 +33,8 @@ constexpr auto kMaxBackoff = 30s;
 constexpr auto kStableUptime = 30s;
 constexpr auto kExitWait = 3s;
 constexpr auto kTermWait = 1s;
+// The last stderr lines are already in the pipe and only need reading.
+constexpr auto kStderrWait = 500ms;
 constexpr int kWriteRetryMs = 10;
 
 // Reader thread event IDs (wxEVT_THREAD posted to SidecarClient).
@@ -140,6 +142,14 @@ struct SidecarClient::LogFile
         file.Write("\n", 1);
         file.Flush();
     }
+
+    // Later writes do nothing. A stderr thread can outlive the client, and the
+    // next client may already use the same file.
+    void close()
+    {
+        std::lock_guard lock(mutex);
+        file.Close();
+    }
 };
 
 // Where reader threads post events. close() makes later posts a no-op, so a
@@ -235,6 +245,14 @@ struct SidecarClient::Run
         return done->cv.wait_for(lock, timeout, [this] { return done->out; });
     }
 
+    // Waits until `deadline` for stderr to reach EOF, so that all of it is in
+    // the log. A grandchild may hold stderr open for longer.
+    void waitStderrEof(std::chrono::steady_clock::time_point deadline) const
+    {
+        std::unique_lock lock(done->mutex);
+        done->cv.wait_until(lock, deadline, [this] { return done->err; });
+    }
+
     ~Run()
     {
         bool outDone = false;
@@ -283,6 +301,7 @@ SidecarClient::SidecarClient(wxEvtHandler* sink)
 SidecarClient::~SidecarClient()
 {
     shutdown();
+    m_log->close();
 }
 
 wxString SidecarClient::locateCommand()
@@ -507,6 +526,12 @@ void SidecarClient::shutdown(bool wait)
     if (previous != State::Stopped)
         logLine(wait ? "shutting down" : "shutting down in the background");
     stopProcess(wait);
+    if (wait) {
+        // One deadline for all, including a sidecar that crashed just before.
+        const auto deadline = std::chrono::steady_clock::now() + kStderrWait;
+        for (const auto& run : m_retired)
+            run->waitStderrEof(deadline);
+    }
     // Run destructors join finished threads and hand unfinished processes
     // to wx. The client no longer hears about them.
     m_retired.clear();

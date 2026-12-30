@@ -60,12 +60,14 @@ public:
     void send(const protocol::Inbound& msg);
 
     // Closes the sidecar's stdin, waits up to 3 s for it to exit, then kills
-    // it. No restart follows. Blocks the calling (UI) thread meanwhile.
+    // it. Then waits up to 500 ms for the rest of its stderr to reach the log.
+    // No restart follows. Blocks the calling (UI) thread meanwhile.
     void shutdown();
 
     // As shutdown(), but returns at once: a background thread waits for the
     // exit and kills the sidecar when it is still running 3 s later. No event
-    // reaches the sink afterwards.
+    // reaches the sink afterwards. Destroying the client closes the log, so
+    // what happens after that is not logged.
     void shutdownInBackground();
 
     // Stops the sidecar as shutdown() does, then starts a new one, which

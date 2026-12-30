@@ -156,6 +156,12 @@ target_link_libraries(test_sidecar_env PRIVATE doctest::doctest reader_core)
 add_test(NAME sidecar_env COMMAND test_sidecar_env)
 
 if(NOT WIN32)
+    add_executable(test_sidecar_log test_sidecar_log.cpp)
+    target_link_libraries(test_sidecar_log PRIVATE doctest::doctest reader_core)
+    add_test(NAME sidecar_log COMMAND test_sidecar_log)
+endif()
+
+if(NOT WIN32)
     add_executable(test_sidecar_restart test_sidecar_restart.cpp)
     target_link_libraries(test_sidecar_restart PRIVATE doctest::doctest reader_core)
     add_test(NAME sidecar_restart COMMAND test_sidecar_restart)
