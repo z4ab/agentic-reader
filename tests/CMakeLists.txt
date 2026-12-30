@@ -101,6 +101,10 @@ add_executable(test_pdf_links_hostile test_pdf_links_hostile.cpp)
 target_link_libraries(test_pdf_links_hostile PRIVATE doctest::doctest reader_core)
 add_test(NAME pdf_links_hostile COMMAND test_pdf_links_hostile)
 
+add_executable(test_pdf_tools_notice test_pdf_tools_notice.cpp)
+target_link_libraries(test_pdf_tools_notice PRIVATE doctest::doctest reader_core)
+add_test(NAME pdf_tools_notice COMMAND test_pdf_tools_notice)
+
 add_executable(test_pdf_view_nav test_pdf_view_nav.cpp)
 target_link_libraries(test_pdf_view_nav PRIVATE doctest::doctest reader_core)
 add_test(NAME pdf_view_nav COMMAND test_pdf_view_nav)

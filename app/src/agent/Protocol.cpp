@@ -27,6 +27,7 @@ template <> struct Type<PermissionRequest> { static constexpr const char* name =
 template <> struct Type<Result> { static constexpr const char* name = "result"; };
 template <> struct Type<Error> { static constexpr const char* name = "error"; };
 template <> struct Type<RateLimits> { static constexpr const char* name = "rate_limits"; };
+template <> struct Type<PdfTools> { static constexpr const char* name = "pdf_tools"; };
 
 // ---- Field readers. Each returns false and sets `error` on a bad field. ----
 
@@ -274,6 +275,11 @@ bool read(const json& j, RateLimits& m, std::string& e)
         && readOptWindow(j, "seven_day", m.sevenDay, e);
 }
 
+bool read(const json& j, PdfTools& m, std::string& e)
+{
+    return readBool(j, "available", m.available, e) && readBool(j, "bundled", m.bundled, e);
+}
+
 // ---- Message writers. App messages omit unset fields, sidecar messages write null. ----
 
 template <typename T>
@@ -395,6 +401,12 @@ void write(json& j, const RateLimits& m)
 {
     j["five_hour"] = windowJson(m.fiveHour);
     j["seven_day"] = windowJson(m.sevenDay);
+}
+
+void write(json& j, const PdfTools& m)
+{
+    j["available"] = m.available;
+    j["bundled"] = m.bundled;
 }
 
 // ---- Variant dispatch ----

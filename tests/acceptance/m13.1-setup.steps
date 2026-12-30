@@ -1,0 +1,32 @@
+# M13.1 acceptance, run 2 of 3: the first-run banner hides the notice, and the notice
+# of a packaged app, for which the fake says `bundled`. Run through
+# tests/acceptance/m13.1.sh. The layout is in m13.1.steps.
+wait 4
+
+# expect: the banner "Add your Anthropic API key to start" in place of the chip and the
+# input. No notice, although the sidecar has reported the missing tool.
+shot hidden-by-setup-banner
+
+key alt+e
+wait 1
+key p
+wait 2
+key Tab Tab Tab Tab
+key space
+wait 1
+key shift+Tab
+key Return
+wait 4
+
+# expect: the banner is gone and the chip and the input are back. The restarted sidecar
+# reported the missing tool, so this text is in the row above the chip, whole and wrapped:
+# "Claude cannot read PDF pages because part of the app is missing. Reinstall the app."
+# Nothing about poppler-utils or apt.
+shot shown-after-setup
+
+click 1180 800
+type OKAY set up
+key Return
+wait 2
+key ctrl+q
+wait 3

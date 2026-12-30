@@ -129,9 +129,17 @@ struct RateLimits
     std::optional<RateLimitWindow> sevenDay;
 };
 
+// Whether Claude can read PDF pages, which needs `pdftoppm`. `bundled` is true
+// when the sidecar ships its own.
+struct PdfTools
+{
+    bool available = false;
+    bool bundled = false;
+};
+
 using Inbound = std::variant<OpenProject, Prompt, NewChat, ResumeChat, Interrupt, PermissionReply>;
 using Outbound = std::variant<Ready, ChatStarted, TextDelta, ToolUse, PermissionRequest, Result,
-                              Error, RateLimits>;
+                              Error, RateLimits, PdfTools>;
 
 // The "type" string of a message, such as "open_project".
 const char* typeName(const Inbound& msg);
