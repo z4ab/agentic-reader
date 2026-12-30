@@ -1,0 +1,31 @@
+# M6.6 acceptance, run "project": see tests/acceptance/m6.6.sh. The app opens
+# /tmp/agentic-reader-m6.6/project/paper.pdf. .reader/project.json is a link
+# to a valid project.json outside with the chat "OUTSIDE TITLE".
+wait 4
+
+# A box says that the project cannot be opened, read or saved, and names
+# project.json. "OUTSIDE TITLE" is nowhere.
+shot error
+
+key Return
+wait 2
+
+# The box is gone and no other one follows. paper.pdf is open ("Page One",
+# 1 / 3). The chat list shows no "OUTSIDE TITLE".
+shot dismissed
+
+click 600 500
+key Next Next Next Next
+wait 3
+
+# The PDF scrolled to a later page. No box came back while the position would
+# have been saved.
+shot scrolled
+
+click 1180 800
+type hello there
+key Return
+wait 3
+
+# The reply "Echo: hello there" is shown.
+shot chat

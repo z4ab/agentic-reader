@@ -100,7 +100,7 @@ TEST_CASE("a relative CLAUDE.md symlink stays a link and its target gets the tex
     CHECK(entries(root) == std::set<std::string>{"AGENTS.md", "CLAUDE.md"});
 }
 
-TEST_CASE("a CLAUDE.md symlink into another folder writes there and leaves no temp file")
+TEST_CASE("a CLAUDE.md symlink out of the project is neither read nor written")
 {
     TempDir tmp;
     const fs::path root = tmp.path() / "proj";
@@ -110,10 +110,16 @@ TEST_CASE("a CLAUDE.md symlink into another folder writes there and leaves no te
     writeFile(shared / "rules.md", "old\n");
     fs::create_symlink(shared / "rules.md", root / "CLAUDE.md");
 
-    saveOk(root, "new\n");
+    std::string text = "before";
+    std::string error;
+    CHECK_FALSE(loadInstructions(root, text, error));
+    CHECK(text.empty());
+    CHECK_FALSE(error.empty());
+    CHECK_FALSE(saveInstructions(root, "new\n", error));
+    CHECK_FALSE(error.empty());
 
     CHECK(fs::is_symlink(root / "CLAUDE.md"));
-    CHECK(readFile(shared / "rules.md") == "new\n");
+    CHECK(readFile(shared / "rules.md") == "old\n");
     CHECK(entries(root) == std::set<std::string>{"CLAUDE.md"});
     CHECK(entries(shared) == std::set<std::string>{"rules.md"});
 }
@@ -134,8 +140,9 @@ TEST_CASE("a dangling CLAUDE.md symlink creates its target")
 TEST_CASE("a relative symlink with .. in a project opened through a symlinked folder")
 {
     // home/papers -> ../data/papers, and papers/CLAUDE.md -> ../shared/AGENTS.md.
-    // Through the real folder the link names data/shared/AGENTS.md; collapsing
-    // ".." against the typed path would wrongly give home/shared/AGENTS.md.
+    // Through the real folder the link names data/shared/AGENTS.md, which is
+    // outside the project, so neither that file nor home/shared/AGENTS.md, which
+    // the typed path would give, is used.
     TempDir tmp;
     const fs::path base = tmp.path();
     fs::create_directories(base / "home" / "shared");
@@ -149,16 +156,14 @@ TEST_CASE("a relative symlink with .. in a project opened through a symlinked fo
 
     std::string text;
     std::string error;
-    REQUIRE(loadInstructions(root, text, error));
-    CHECK(text == "real\n");
+    CHECK_FALSE(loadInstructions(root, text, error));
+    CHECK(text.empty());
+    CHECK_FALSE(saveInstructions(root, "new\n", error));
+    CHECK_FALSE(error.empty());
 
-    saveOk(root, "new\n");
-
-    CHECK(readFile(base / "data" / "shared" / "AGENTS.md") == "new\n");
+    CHECK(readFile(base / "data" / "shared" / "AGENTS.md") == "real\n");
     CHECK(readFile(base / "home" / "shared" / "AGENTS.md") == "decoy\n");
     CHECK(fs::is_symlink(base / "data" / "papers" / "CLAUDE.md"));
-    REQUIRE(loadInstructions(root, text, error));
-    CHECK(text == "new\n");
     CHECK(entries(base / "data" / "shared") == std::set<std::string>{"AGENTS.md"});
     CHECK(entries(base / "home" / "shared") == std::set<std::string>{"AGENTS.md"});
     CHECK(entries(base / "data" / "papers") == std::set<std::string>{"CLAUDE.md"});

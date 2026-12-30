@@ -1,0 +1,37 @@
+# M6.6 acceptance, run "chats": see tests/acceptance/m6.6.sh. The app starts with
+# no file and reopens the last project, /tmp/agentic-reader-m6.6/chats. Its
+# project.json has open_file "../outside/secret.pdf", .reader/chats is a link to
+# a folder outside that holds the chat's file ("OUTSIDE CHAT"), and
+# .reader/project.json.tmp is a link to a file outside.
+#
+# Window 1400x900 at the origin, chat input at about (1180, 800), as in
+# m6.4.steps.
+wait 4
+
+# The project "chats" is open and its tree shows paper.pdf. No PDF is open: the
+# PDF pane does not show secret.pdf (a two-column paper) and the first status
+# field reads "Ready". The chat list shows "Planted chat". The text "OUTSIDE
+# CHAT" is nowhere.
+shot opened
+
+click 1180 800
+type hello there
+key Return
+wait 3
+
+# The chat shows a red "This chat is not saved: ..." that says why, then the
+# message "hello there" (or the other way round) and the reply "Echo: hello
+# there". No dialog. "OUTSIDE CHAT" is nowhere.
+shot chat-not-saved
+
+# Rename, which writes project.json through a temporary file.
+key alt+r
+wait 1
+key ctrl+a
+type Renamed
+key Return
+wait 2
+
+# The chat list shows "Renamed". No error box: project.json can be saved.
+shot renamed
+run grep -q Renamed /tmp/agentic-reader-m6.6/chats/.reader/project.json

@@ -258,6 +258,7 @@ void MainFrame::enterProject(const fs::path& root, bool save)
     // The chat pane lets go of the project before it is closed.
     m_chat->closeProject();
     m_project.reset();
+    m_saveFailed = false;
     m_projectRoot = root;
 
     if (save || isSavedProject(root)) {
@@ -355,7 +356,11 @@ void MainFrame::restoreFileState()
 void MainFrame::saveProject()
 {
     std::string error;
-    if (!m_project->save(error))
+    const bool failed = !m_project->save(error);
+    // Set before the box, which runs the timer that saves too.
+    const bool showBox = failed && !m_saveFailed;
+    m_saveFailed = failed;
+    if (showBox)
         wxMessageBox(wxString::Format("Cannot save the project \"%s\": %s.",
                                       toWx(m_projectRoot.filename()), wxString::FromUTF8(error)),
                      "Cannot Save Project", wxOK | wxICON_ERROR, this);

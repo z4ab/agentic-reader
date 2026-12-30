@@ -1,6 +1,7 @@
 #include "project/DownloadDialog.h"
 
 #include "project/LinkDownload.h"
+#include "project/SafeFile.h"
 
 #include <wx/button.h>
 #include <wx/gauge.h>
@@ -8,8 +9,6 @@
 #include <wx/sizer.h>
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
-
-#include <system_error>
 
 namespace fs = std::filesystem;
 
@@ -216,17 +215,13 @@ wxString DownloadDialog::finish(const wxString& tempFile)
     if (!check.error.empty())
         return wxString::FromUTF8(check.error);
 
-    const fs::path target = m_folder / fs::path(std::u8string(check.name.begin(), check.name.end()));
-    std::error_code ec;
-    fs::rename(temp, target, ec);
-    if (ec)
-        return wxString::Format("Could not save the file: %s.", wxString::FromUTF8(ec.message()));
+    const safefile::Place target{m_folder,
+                                 fs::path(std::u8string(check.name.begin(), check.name.end()))};
     // The temp file is private to the user. The saved file is an ordinary one.
-    fs::permissions(target,
-                    fs::perms::owner_read | fs::perms::owner_write | fs::perms::group_read
-                        | fs::perms::others_read,
-                    ec);
-    m_savedPath = target;
+    std::string error;
+    if (!safefile::moveNew(temp, target, error))
+        return wxString::Format("Could not save the file: %s.", wxString::FromUTF8(error));
+    m_savedPath = target.path();
     return {};
 }
 

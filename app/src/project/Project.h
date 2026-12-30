@@ -70,15 +70,18 @@ struct ChatMessage
 // A project folder: the PDFs under it and its .reader/ state.
 //
 // Relative paths use '/' separators everywhere (pdfs(), openFile(), files()).
-// project.json is written to a "*.tmp" file first and renamed into place.
-// Transcripts are appended to in place.
+// project.json is written to a temporary file first and renamed into place.
+// Transcripts are appended to in place. The folder may come from someone else,
+// so links in .reader/ are neither read nor written (project/SafeFile.h).
 class Project
 {
 public:
     static constexpr int kVersion = 1;
 
     // Returns nullptr and sets `error` when `folder` is not an existing
-    // directory or .reader/ cannot be created. A corrupt project.json is moved
+    // directory, .reader/ cannot be created, or .reader/ is a link. A
+    // project.json that is a link or no regular file opens read-only with a
+    // warning, and an open_file that is not inside `folder` is dropped. A corrupt project.json is moved
     // to project.json.bak-<timestamp> and replaced by an empty project, with a
     // warning. A newer version opens read-only with a warning.
     static std::unique_ptr<Project> open(const std::filesystem::path& folder, std::string& error);
@@ -113,7 +116,8 @@ public:
     bool save(std::string& error) const;
 
     // Appends one message to .reader/chats/<chatId>.jsonl. `chatId` may hold
-    // only letters, digits, '-' and '_'. Returns false and sets `error` on a
+    // only letters, digits, '-' and '_', and not be a Windows device name such
+    // as "NUL". Returns false and sets `error` on a
     // read-only project, a bad id, or an IO failure.
     bool appendMessage(const std::string& chatId, const ChatMessage& message,
                        std::string& error) const;
