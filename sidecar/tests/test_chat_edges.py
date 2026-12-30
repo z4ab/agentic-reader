@@ -132,3 +132,26 @@ async def test_same_project_by_another_spelling_keeps_chats(project):
         await sc.ask("c1")
         assert client.disconnects == 0
         assert sc.count("error", "c1") == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "sent"),
+    [
+        ("@a.txt", "\u2060@a.txt"),
+        ("(@a @@b\n@c", "(\u2060@a \u2060@\u2060@b\n\u2060@c"),
+        ("\u3002@a \u00e9@b _@c", "\u3002\u2060@a \u00e9\u2060@b _\u2060@c"),
+        ("jane.doe@example.com P@5", "jane.doe@example.com P@5"),
+    ],
+)
+async def test_an_at_sign_gets_a_word_joiner_before_it(project, text, sent):
+    async with Sidecar(short_turn(), short_turn()) as sc:
+        sc.open(project)
+        client = await sc.new_chat("c1")
+        await sc.ask("c1", text)
+        assert client.queries == [sent]
+        # The context block goes through the same step.
+        sc.send(type="prompt", chat_id="c1", text="Hi.", context={"file": "@x.pdf", "selection": text})
+        await sc.wait_for("result", "c1", 2)
+        assert client.queries[1] == (
+            f'<reader_context>\nfile: \u2060@x.pdf\nselection: "{sent}"\n</reader_context>\nHi.'
+        )

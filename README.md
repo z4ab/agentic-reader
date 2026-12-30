@@ -88,6 +88,10 @@ MyProject/
 └─ .reader/project.json      open files, last page per file, saved chats
 ```
 
+A chat gets the text of `CLAUDE.md` when it starts and keeps it, also when you resume it. Changes apply to new chats. At most 40,000 characters are used, and `@path` imports are not followed. A `CLAUDE.md` that links to a file outside the folder is ignored.
+
+Nothing else in the folder sets up Claude. Settings, hooks, permissions, agents and commands in `.claude`, and servers in `.mcp.json`, are ignored, and scheduled prompts are off. Bash, Edit, Write and the web tools always ask, even for commands like `git status`. Check git commands in a folder from someone else before you allow them: git can run programs named in the folder's `.git/config`. Your own Claude Code settings are not used either, and Claude keeps no memory between chats in the app. Put lasting instructions in Project > Instructions.
+
 ## Shortcuts
 
 | Key | Action |

@@ -4,6 +4,7 @@ It tells Claude what the user sees: the open file, the page, and the
 selected text. READER_PROMPT explains the block to Claude.
 """
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,8 @@ from .protocol import Context
 
 MAX_SELECTION_CHARS = 8000
 TRUNCATED = " [truncated]"
+WORD_JOINER = "\u2060"  # invisible, and not white space
+_MENTION = re.compile(r"(?<![A-Za-z0-9])@")
 
 
 def build_prefix(context: Context | None, root: Path | None = None) -> str:
@@ -39,6 +42,15 @@ def build_prefix(context: Context | None, root: Path | None = None) -> str:
     if not lines:
         return ""
     return "<reader_context>\n" + "".join(line + "\n" for line in lines) + "</reader_context>\n"
+
+
+def disarm_mentions(prompt: str) -> str:
+    """Put a word joiner before each `@` that the CLI could take for a mention.
+
+    The CLI attaches the file or folder an `@path` names, wherever the text came
+    from. An `@` after an ASCII letter or digit, as in an e-mail address, is none.
+    """
+    return _MENTION.sub(WORD_JOINER + "@", prompt)
 
 
 def _present(value: Any) -> bool:

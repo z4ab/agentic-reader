@@ -47,7 +47,7 @@ follow these conventions.
    serve runs at EOF, closes every chat.
 
 8. Options for each client: `cwd` is the project path (str or Path),
-   `setting_sources=["project"]`, `system_prompt={"type": "preset",
+   `setting_sources=[]` (M4.6), `system_prompt={"type": "preset",
    "preset": "claude_code", "append": reader_sidecar.prompts.READER_PROMPT}`,
    `include_partial_messages=True`, `allowed_tools=["Read", "Glob", "Grep"]`,
    `can_use_tool` is set (M4.4 owns its behaviour), `resume` is the session_id
@@ -306,7 +306,7 @@ async def test_client_options(project, resume, monkeypatch):
 
     assert options.cwd is not None
     assert Path(options.cwd).resolve() == project.resolve()
-    assert options.setting_sources == ["project"]
+    assert options.setting_sources == []
     assert options.include_partial_messages is True
     assert options.allowed_tools == ["Read", "Glob", "Grep"]
     assert isinstance(options.system_prompt, dict)
