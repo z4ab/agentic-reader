@@ -102,6 +102,18 @@ bool isSavedProject(const fs::path& root)
     return fs::is_directory(root / ".reader", ec);
 }
 
+// Changes when the file at `path` does. Empty when it cannot be read.
+std::optional<std::pair<fs::file_time_type, std::uintmax_t>> fileStamp(const fs::path& path)
+{
+    std::error_code timeError;
+    std::error_code sizeError;
+    const auto time = fs::last_write_time(path, timeError);
+    const auto size = fs::file_size(path, sizeError);
+    if (timeError || sizeError)
+        return std::nullopt;
+    return std::pair(time, size);
+}
+
 // `path` relative to `root`, or empty when it is not below `root`.
 fs::path relativeTo(const fs::path& path, const fs::path& root)
 {
@@ -158,6 +170,16 @@ void MainFrame::openFile(const wxString& path)
     file.MakeAbsolute();
     const wxString fullPath = file.GetFullPath();
     const wxString name = pathtext::toLabel(pathtext::fromWx(file.GetFullName()));
+    const fs::path pdf = normalPath(fullPath);
+
+    // The file on screen, for example after a second double-click in Finder.
+    const bool again = pdf == m_pdfView->filePath();
+    const auto stamp = fileStamp(pdf);
+    if (again && stamp && stamp == m_openStamp) {
+        m_projectPanel->selectFile(relativeTo(pdf, m_projectRoot));
+        m_pdfView->SetFocus();
+        return;
+    }
 
     auto askPassword = [this, &name](bool wrongPassword) -> std::optional<std::string> {
         wxString prompt = wxString::Format("\"%s\" is protected. Enter its password:", name);
@@ -181,22 +203,25 @@ void MainFrame::openFile(const wxString& path)
     // A PDF of the open project keeps it and its chat. Any other PDF opens
     // the saved project it belongs to, or its folder as an unsaved project.
     // The file being left records its position first.
-    const fs::path pdf = normalPath(fullPath);
     const fs::path folder = projectFolderFor(pdf, m_projectRoot);
     if (folder != m_projectRoot)
         enterProject(folder, false);
     else
         saveProjectState();
 
+    std::optional<FileState> shown;
+    if (again)
+        shown = currentFileState();
     // The layout saved for this file, applied before the first layout.
     const std::string rel = projectName(pdf, m_projectRoot);
-    std::optional<LayoutMode> layout;
+    std::optional<LayoutMode> layout = shown ? shown->layout : std::nullopt;
     if (m_project && m_project->files().count(rel) != 0)
         layout = m_project->files().at(rel).layout;
 
     m_findBar->dismiss();
     m_pdfView->setDocument(std::move(result.doc), std::move(result.password), layout);
-    restoreFileState();
+    m_openStamp = stamp;
+    restoreFileState(shown);
     // The menu could not show the other names as the rest of the app does.
     if (pathtext::isText(pdf)) {
         m_fileHistory->AddFileToHistory(fullPath);
@@ -257,6 +282,7 @@ void MainFrame::enterProject(const fs::path& root, bool save)
     m_chat->closeProject();
     m_project.reset();
     m_saveFailed = false;
+    m_openStamp.reset();
     m_projectRoot = root;
 
     if (save || isSavedProject(root)) {
@@ -333,14 +359,16 @@ FileState MainFrame::currentFileState() const
     return FileState{std::max(m_pdfView->currentPage(), 0), formatZoom(zoom), layout};
 }
 
-void MainFrame::restoreFileState()
+void MainFrame::restoreFileState(const std::optional<FileState>& shown)
 {
-    if (!m_project)
-        return;
     const std::string rel = projectName(m_pdfView->filePath(), m_projectRoot);
-    if (rel.empty())
+    FileState state;
+    if (m_project && m_project->files().count(rel) != 0)
+        state = m_project->fileStateFor(rel, m_pdfView->pageCount());
+    else if (shown)
+        state = *shown;
+    else
         return;
-    const FileState state = m_project->fileStateFor(rel, m_pdfView->pageCount());
     // The saved page first, so a fit mode fits that page's size.
     m_pdfView->goToPage(state.lastPage);
     const SavedZoom zoom = parseZoom(state.zoom);

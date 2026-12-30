@@ -1,0 +1,28 @@
+# M8.4 acceptance on Linux: opening the open file again is harmless.
+#   scripts/shot.sh -o <out> -s tests/acceptance/m8.4.steps -- \
+#     env HOME="$(mktemp -d)" ./build/app/agentic-reader "$PWD/tests/data/sample.pdf"
+#
+# Finder sends the same file again when a user double-clicks twice. On macOS that
+# goes through MainFrame::openFile, which File > Recent uses too, so this run
+# covers it without a Mac. The folder has no .reader/, so it is an unsaved
+# project, where no reading position is stored that could bring the page back.
+# tests/acceptance/m8.4.py does the same through `open` in a saved project.
+#
+# Geometry as in m2.5.steps. sample.pdf has 3 pages.
+wait 3
+click 600 470
+key ctrl+End
+wait 2
+
+# The end of page 3, toolbar entry "3 / 3", status field 0 "sample.pdf".
+shot last-page
+
+key alt+f
+wait 1
+key r
+wait 1
+key 1
+wait 3
+
+# The same picture: still the end of page 3 and "3 / 3", with no message box.
+shot opened-again

@@ -70,8 +70,11 @@ target_compile_definitions(reader_core PRIVATE READER_VERSION="${PROJECT_VERSION
 target_compile_features(reader_core PUBLIC cxx_std_20)
 target_link_libraries(reader_core PUBLIC md4c::md4c-html nlohmann_json::nlohmann_json Threads::Threads ${POPPLER_TARGET} wx::core wx::base wx::html wx::net)
 
-# WIN32: wxIMPLEMENT_APP defines WinMain, not main, on Windows. Ignored elsewhere.
-add_executable(agentic-reader WIN32 src/main.cpp)
+# WIN32: wxIMPLEMENT_APP defines WinMain, not main, on Windows. MACOSX_BUNDLE: macOS gives menus,
+# a Dock icon and documents from Finder only to a bundle. Both are ignored elsewhere.
+add_executable(agentic-reader WIN32 MACOSX_BUNDLE src/main.cpp)
+set_target_properties(agentic-reader PROPERTIES
+    MACOSX_BUNDLE_INFO_PLIST ${PROJECT_SOURCE_DIR}/packaging/macos/Info.plist.in)
 target_link_libraries(agentic-reader PRIVATE reader_core)
 # CMake gives a .manifest source to the linker, which embeds one manifest for all.
 if(WIN32)
