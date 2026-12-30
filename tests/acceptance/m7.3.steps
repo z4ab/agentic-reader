@@ -74,7 +74,7 @@
 #     is a wxButton labelled "Retry" at the left end of the button row (left
 #     edge within 10 px of the pane's left edge; Send and Stop stay
 #     right-aligned), so (1030, 850) hits it. It shows only while the latest
-#     reply ended with rate_limit. Pressing it sends the same prompt text
+#     reply ended with rate_limit, or since M13.5 with a crash or unknown_chat. Pressing it sends the same prompt text
 #     again; showing the user's message a second time is optional.
 #   - process: the chat is reopened in the running sidecar (the existing
 #     reopen path, M5.2 carried note), not by restarting the sidecar. The

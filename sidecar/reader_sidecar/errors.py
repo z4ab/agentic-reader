@@ -24,6 +24,7 @@ PROCESS = "process"
 RESULT = "result"
 AUTH = "auth"
 RATE_LIMIT = "rate_limit"
+SESSION_MISSING = "session_missing"
 INTERNAL = "internal"
 
 # Exceptions after which the CLI process is gone. The chat must be recreated
@@ -34,6 +35,9 @@ CRASH_TYPES = (CLIConnectionError, ProcessError)
 # API error as `API Error: <status> <JSON body>`.
 _AUTH_TEXT = re.compile(r"Invalid API key|authentication_error|API Error: 401\b")
 _RATE_TEXT = re.compile(r"rate_limit_error|API Error: 429\b")
+# The CLI's report that a session to resume does not exist. Recheck it when the
+# SDK is updated: with another phrase the error becomes `result`.
+_SESSION_TEXT = re.compile(r"No conversation found with session ID")
 _AUTH_STATUS = 401
 _RATE_STATUS = 429
 # AssistantMessage.error values.
@@ -48,6 +52,7 @@ _MESSAGES = {
     CLI_MISSING: "the agent CLI was not found",
     AUTH: "authentication failed: the API key is missing or invalid",
     RATE_LIMIT: "rate limit reached, try again later",
+    SESSION_MISSING: "the saved session was not found",
 }
 
 
@@ -57,9 +62,12 @@ def error_kind(exc: BaseException) -> str:
         return CLI_MISSING
     if isinstance(exc, ProcessError):
         status = exc.api_error_status if isinstance(exc, ResultError) else None
-        kind = _api_kind(status, _exception_text(exc))
+        text = _exception_text(exc)
+        kind = _api_kind(status, text)
         if kind:
             return kind
+        if _SESSION_TEXT.search(text):
+            return SESSION_MISSING
         return RESULT if isinstance(exc, ResultError) else PROCESS
     if isinstance(exc, CLIConnectionError):
         return PROCESS
@@ -99,15 +107,17 @@ def turn_kind(message: Any) -> str | None:
 
     AssistantMessage.error and a rejected RateLimitEvent name auth and rate
     limit failures. A ResultMessage with is_error is `result` unless its
-    status or text shows auth or a rate limit.
+    status or text shows auth or a rate limit, or its `errors` say that the
+    session is gone.
     """
     if isinstance(message, RateLimitEvent):
         return RATE_LIMIT if message.rate_limit_info.status == "rejected" else None
     if isinstance(message, ResultMessage):
         if not message.is_error:
             return None
-        text = " ".join([message.result or "", *(message.errors or [])])
-        return _api_kind(message.api_error_status, text) or RESULT
+        errors = " ".join(message.errors or [])
+        kind = _api_kind(message.api_error_status, f"{message.result or ''} {errors}")
+        return kind or (SESSION_MISSING if _SESSION_TEXT.search(errors) else RESULT)
     error = getattr(message, "error", None)
     return _ASSISTANT_KINDS.get(error) if isinstance(error, str) else None
 

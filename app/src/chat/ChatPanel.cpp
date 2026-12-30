@@ -30,9 +30,11 @@ namespace
 
 constexpr int kGap = 5;
 constexpr int kInputHeight = 60;
+constexpr int kButtonPadding = 12;
 constexpr int kRenderDelayMs = 50;
 constexpr std::size_t kMaxToolLine = 300; // bytes shown of a tool line
 constexpr int kChatChoiceMinWidth = 150;
+constexpr int kCrashesToContinue = 2;
 const char* const kUntitled = "New chat";
 
 // Colours that read on the system theme, light or dark.
@@ -210,22 +212,21 @@ std::string cannotResumeHtml(const std::string& message)
                       "new chat that gets the last messages as context.");
 }
 
-// Error kinds that say a resumed session failed when they come before the
-// chat's first `result`. The others are about the request (busy,
-// interrupted, auth, rate_limit), the app (protocol, no_project,
-// chat_exists, unknown_chat) or the installation (cli_missing).
-bool failsResume(const std::string& kind)
-{
-    return kind != "busy" && kind != "interrupted" && kind != "auth" && kind != "rate_limit"
-           && kind != "protocol" && kind != "no_project" && kind != "chat_exists"
-           && kind != "unknown_chat" && kind != "cli_missing";
-}
-
 bool isWebLink(const wxString& href)
 {
     const wxString lower = href.Lower();
     return lower.StartsWith("http://") || lower.StartsWith("https://")
            || lower.StartsWith("mailto:");
+}
+
+// A button as wide as its label and a small padding, so that Retry, Continue in
+// new chat, Send and Stop fit the pane at its default width.
+wxButton* narrowButton(wxWindow* parent, const wxString& label)
+{
+    auto* button = new wxButton(parent, wxID_ANY, label);
+    const int text = button->GetTextExtent(button->GetLabelText()).x;
+    button->SetMinSize(wxSize(text + 2 * parent->FromDIP(kButtonPadding), -1));
+    return button;
 }
 
 // <wbr>: a zero-size cell before which wxHtml may break a line. wxHtml breaks
@@ -284,16 +285,17 @@ ChatPanel::ChatPanel(wxWindow* parent, SidecarClient& sidecar)
     m_chip = new ContextChip(this);
     m_input = new wxTextCtrl(this, wxID_ANY, wxString(), wxDefaultPosition,
                              wxSize(-1, kInputHeight), wxTE_MULTILINE);
-    m_retry = new wxButton(this, wxID_ANY, "Retry");
-    m_continue = new wxButton(this, wxID_ANY, "&Continue in new chat");
+    m_retry = narrowButton(this, "Retry");
+    // Not Alt+C, which opens the Chat menu.
+    m_continue = narrowButton(this, "C&ontinue in new chat");
     m_send = new wxButton(this, wxID_ANY, "Send");
     m_stop = new wxButton(this, wxID_ANY, "Stop");
     m_banner = new SetupBanner(this);
 
-    // Retry or Continue in new chat at the left end, Send and Stop at the
+    // Retry and Continue in new chat at the left end, Send and Stop at the
     // right.
     m_buttons = new wxBoxSizer(wxHORIZONTAL);
-    m_buttons->Add(m_retry);
+    m_buttons->Add(m_retry, 0, wxRIGHT, kGap);
     m_buttons->Add(m_continue);
     m_buttons->AddStretchSpacer();
     m_buttons->Add(m_send, 0, wxRIGHT, kGap);
@@ -352,7 +354,7 @@ void ChatPanel::closeProject()
     m_chats.reset();
     m_chatId.clear();
     m_openChats.clear();
-    m_resuming.clear();
+    m_crashes.clear();
     m_cannotResume.clear();
     m_continuations.clear();
     m_retryText.clear();
@@ -447,17 +449,13 @@ void ChatPanel::openChat(const std::string& id)
     const ChatInfo* chat = m_chats->find(id);
     if (!chat)
         return;
-    const protocol::Inbound msg = chatlist::openMessage(*chat);
-    if (std::holds_alternative<protocol::ResumeChat>(msg))
-        m_resuming.insert(id);
     m_openChats.insert(id);
-    m_sidecar.send(msg);
+    m_sidecar.send(chatlist::openMessage(*chat));
 }
 
 void ChatPanel::forgetOpenChats()
 {
     m_openChats.clear();
-    m_resuming.clear();
 }
 
 std::string ChatPanel::chatLabel(const ChatInfo& chat) const
@@ -571,9 +569,10 @@ void ChatPanel::onSidecarDown(const wxString& reason)
     // Requests to the old process cannot be answered any more.
     dropPermissions({});
     if (m_running) {
+        offerRetry(true);
         endReply(redHtml(markdown::escapeText("Agent stopped, restarting\xe2\x80\xa6 ("
                                               + reason.utf8_string() + ")"))
-                 + greyHtml("Send your message again."));
+                 + greyHtml("Press Retry to send your message again."));
     }
     // The open chats died with the process. The selected one is reopened,
     // queued until the restarted sidecar is ready.
@@ -604,8 +603,8 @@ void ChatPanel::onSidecarRestarted(const wxString& notice)
 void ChatPanel::onResult(const protocol::Result& result)
 {
     dropPermissions(result.chatId);
-    // The session resumed, and a continued chat has its context now.
-    m_resuming.erase(result.chatId);
+    m_crashes.erase(result.chatId);
+    // A continued chat has its context now.
     m_continuations.erase(result.chatId);
     if (result.chatId != m_chatId || !m_running || !m_chats)
         return;
@@ -628,14 +627,12 @@ void ChatPanel::onError(const protocol::Error& error)
     // A chat's error ends its reply, and with it any permission request.
     if (error.chatId)
         dropPermissions(*error.chatId);
-    if (error.chatId && m_resuming.contains(*error.chatId) && failsResume(error.kind)) {
+    if (error.chatId && errorFailsResume(error.kind)) {
         onResumeFailed(*error.chatId, error.message);
         return;
     }
-    if (error.chatId && errorClosesChat(error.kind)) {
+    if (error.chatId && errorClosesChat(error.kind))
         m_openChats.erase(*error.chatId);
-        m_resuming.erase(*error.chatId);
-    }
     if (error.chatId && *error.chatId != m_chatId)
         return;
 
@@ -654,7 +651,7 @@ void ChatPanel::onError(const protocol::Error& error)
     case ErrorAction::RetryNotice:
         notice = redHtml("The rate limit was reached. Wait a moment, then press Retry.");
         if (endsReply)
-            m_retryText = m_lastPrompt;
+            offerRetry(false);
         break;
     case ErrorAction::Reinstall:
         notice = redHtml("Installation is incomplete, reinstall the app.");
@@ -670,8 +667,15 @@ void ChatPanel::onError(const protocol::Error& error)
 
     // These leave the chat closed in the sidecar. Reopen it for the next send.
     if (errorClosesChat(error.kind) && m_hasProject && m_chats && m_chats->find(m_chatId)) {
-        if (action != ErrorAction::Reinstall)
-            notice += greyHtml("The chat was reopened. Send your message again.");
+        if (action != ErrorAction::Reinstall) {
+            // process, or unknown_chat: that prompt never reached Claude.
+            if (endsReply)
+                offerRetry(action == ErrorAction::Restarting);
+            notice += greyHtml(m_retryText.empty()
+                                   ? "The chat was reopened. Send your message again."
+                                   : "The chat was reopened. Press Retry to send your message "
+                                     "again.");
+        }
         openChat(m_chatId);
     }
 
@@ -687,10 +691,10 @@ void ChatPanel::onError(const protocol::Error& error)
 void ChatPanel::onResumeFailed(const std::string& chatId, const std::string& message)
 {
     // Not reopened: another resume would fail the same way.
-    m_resuming.erase(chatId);
     m_openChats.erase(chatId);
     m_cannotResume[chatId] = message;
     if (chatId == m_chatId) {
+        m_retryText.clear();
         const std::string notice = cannotResumeHtml(message);
         if (m_running) {
             endReply(notice);
@@ -797,6 +801,28 @@ void ChatPanel::retry()
     startReply(m_retryText, m_lastContext);
 }
 
+void ChatPanel::offerRetry(bool crashed)
+{
+    m_retryText = m_lastPrompt;
+    if (crashed)
+        ++m_crashes[m_chatId];
+}
+
+bool ChatPanel::canRetry() const
+{
+    return !m_retryText.empty() && !m_running;
+}
+
+bool ChatPanel::canContinue() const
+{
+    if (m_running)
+        return false;
+    if (m_cannotResume.contains(m_chatId))
+        return true;
+    const auto it = m_crashes.find(m_chatId);
+    return canRetry() && it != m_crashes.end() && it->second >= kCrashesToContinue;
+}
+
 void ChatPanel::startReply(std::string text, std::optional<protocol::Context> context)
 {
     // A continued chat sends the old chat's messages with each prompt until
@@ -868,8 +894,8 @@ void ChatPanel::updateButtons()
     m_send->Enable(m_available && !m_running);
     m_stop->Enable(canStop());
     m_retry->Enable(m_available && !m_running);
-    const bool retry = !m_retryText.empty() && !m_running && !m_setupNeeded && !m_keyRejected;
-    const bool cont = !m_running && m_cannotResume.contains(m_chatId);
+    const bool retry = canRetry() && !m_setupNeeded && !m_keyRejected;
+    const bool cont = canContinue();
     if (m_retry->IsShown() != retry || m_continue->IsShown() != cont) {
         m_retry->Show(retry);
         m_continue->Show(cont);
@@ -1032,7 +1058,7 @@ void ChatPanel::onDelete(wxCommandEvent& /*event*/)
     std::string error;
     const bool removed = m_chats->remove(id, error);
     m_openChats.erase(id);
-    m_resuming.erase(id);
+    m_crashes.erase(id);
     m_cannotResume.erase(id);
     m_continuations.erase(id);
     const std::vector<ChatInfo> chats = m_chats->chats();
@@ -1046,11 +1072,16 @@ void ChatPanel::onDelete(wxCommandEvent& /*event*/)
 
 void ChatPanel::onContinue(wxCommandEvent& /*event*/)
 {
-    if (m_running || !m_chats || !m_chats->find(m_chatId) || !m_cannotResume.contains(m_chatId))
+    if (!m_chats || !m_chats->find(m_chatId) || !canContinue())
         return;
     const ChatInfo& old = *m_chats->find(m_chatId);
     Continuation continuation{old.title.empty() ? kUntitled : old.title,
                               m_chats->transcript(m_chatId)};
+    // A continued chat that never got a reply passes its own context on.
+    if (const auto it = m_continuations.find(m_chatId); it != m_continuations.end()) {
+        continuation.messages.insert(continuation.messages.begin(), it->second.messages.begin(),
+                                     it->second.messages.end());
+    }
     std::string error;
     const std::string id = m_chats->create(error);
     m_continuations[id] = std::move(continuation);

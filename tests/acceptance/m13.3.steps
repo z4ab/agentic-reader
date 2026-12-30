@@ -61,7 +61,7 @@ key Return
 wait 2
 
 # The reply text, the red "Agent stopped, restarting..." and the grey "The chat was
-# reopened. Send your message again.". No "Incomplete reply" line.
+# reopened. Press Retry to send your message again.". No "Incomplete reply" line.
 shot process-error-notice
 
 key alt+n
@@ -72,8 +72,8 @@ key Return
 wait 4
 
 # The sidecar exited and was restarted: the reply text, the red "Agent stopped,
-# restarting... (...)" and the grey "Send your message again.". The status bar reads
-# "Assistant ready". No "Incomplete reply" line.
+# restarting... (...)" and the grey "Press Retry to send your message again.". The
+# status bar reads "Assistant ready". No "Incomplete reply" line.
 shot sidecar-exit-notice
 
 key alt+n

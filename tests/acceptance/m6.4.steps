@@ -62,13 +62,11 @@
 #     answers Yes and Escape answers No) that names the chat. Yes removes the
 #     entry and its JSONL and selects the most recently updated chat left (a
 #     new chat when none is left). No changes nothing.
-#   - A failed resume: an `error` for a chat opened with resume_chat that
-#     arrives before that chat's first `result` (here kind process, "No
-#     conversation found with session ID: ...", as the CLI reports a session
-#     it cannot resume). The transcript stays in the view, the chat is marked
+#   - A failed resume: an `error` of kind session_missing (M13.5), which says
+#     that the chat's saved session is gone. The transcript stays in the view, the chat is marked
 #     "cannot resume" (a notice in the view, the dropdown entry, or both, with
 #     those words), it is not opened again, and a wxButton
-#     "&Continue in new chat" appears in the chat pane without moving the
+#     "C&ontinue in new chat" appears in the chat pane without moving the
 #     input. The steps click it: a new chat (new_chat, a new id) is selected,
 #     and its first prompt carries the last 20 messages of the failed chat
 #     followed by the user's message (chatlist::continuePrompt, see

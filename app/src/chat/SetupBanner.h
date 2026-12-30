@@ -26,9 +26,13 @@ enum class ErrorAction
 // Kinds match exactly, as PROTOCOL.md spells them.
 ErrorAction errorAction(std::string_view kind);
 
-// True when the sidecar closed the chat, so the pane reopens it:
-// unknown_chat, cli_missing and process.
+// True when the sidecar closed the chat: unknown_chat, cli_missing, process
+// and session_missing. The pane reopens it unless errorFailsResume(kind).
 bool errorClosesChat(std::string_view kind);
+
+// True when the chat's saved session is gone, so the chat cannot resume:
+// session_missing only.
+bool errorFailsResume(std::string_view kind);
 
 // First run: no API key is stored (or the key store is unavailable) and the
 // developer login is off.

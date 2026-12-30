@@ -1,0 +1,99 @@
+# M13.5 acceptance, run 1 of 3: a crash in a new chat, then the saved chats that run 2
+# needs. Run through tests/acceptance/m13.5.sh (fixture, scratch HOME, fake sidecar, and
+# m13.5-check.py for the fake's log and the saved files). The first word of a prompt
+# picks how it ends, see m13.5-fake-sidecar.py. PROCESS1 crashes once, and works when
+# the same prompt is sent again.
+#
+# Interface choices where the spec is silent (the implementer conforms or files a
+# TEST DISPUTE), for all three steps files and m13.5-check.py:
+#   - The button is "C&ontinue in new chat". Alt+O is free in the main window: the menus
+#     have Alt+F, E, V, P, C and H, the chat row Alt+N, R and D, the project panel Alt+S.
+#   - Retry stays at the left end of the button row, "Continue in new chat" stands right
+#     of it, and Send and Stop stay at the right end. All four are shown whole. With the
+#     button widths of today they need about 25 px more than the pane has, so some
+#     button has to get narrower.
+#   - Notices: a `process` error ends with the grey "The chat was reopened. Press Retry to
+#     send your message again.", as does `unknown_chat`; a sidecar exit with "Press Retry
+#     to send your message again.".
+#   - A chat switch or a project switch takes Retry away, as it does for `rate_limit`,
+#     and "Continue in new chat" with it. The count of failures belongs to the chat and
+#     survives a chat switch, so one more crash shows both buttons.
+#   - Only a failed reply counts. A `process` error followed by the sidecar's exit is one
+#     failure, not two. A `process` error and an exit after it in another reply are two.
+#   - Retry adds the user's message to the view and the transcript once more (task notes).
+#     The partial text of the failed reply is saved once (M13.3).
+#   - After `session_missing` Retry is hidden, also when the failed prompt was a Retry.
+#
+# Layout these coordinates assume, as in m9.2.steps: 1400x900 window at the screen
+# origin, chat input at about (1180, 800), chat dropdown at (1040, 90), Retry at
+# (1010, 850), which also hits a narrower button. Alt+N is New chat. Ctrl+Tab goes to the
+# next chat in the dropdown (newest first).
+wait 4
+
+click 1180 800
+type PROCESS1 fresh chat
+key Return
+wait 3
+
+# The reply crashed: the prompt, "First piece of PROCESS1, second piece of PROCESS1.", the
+# red "Agent stopped, restarting..." and the grey "The chat was reopened. Press Retry to
+# send your message again.". A "Retry" button at the left end of the button row, no
+# "Continue in new chat". Send enabled, input empty. Nothing was sent again by itself.
+shot fresh-crash
+
+click 1010 850
+wait 3
+
+# Retry worked in a chat that has no session yet: under the first attempt the prompt
+# again, "First piece of PROCESS1, second piece of PROCESS1." and the grey cost line. The
+# Retry button is gone.
+shot fresh-retried
+
+key alt+n
+wait 1
+click 1180 800
+type OKAY exit base
+key Return
+wait 2
+key alt+n
+wait 1
+click 1180 800
+type OKAY result base
+key Return
+wait 2
+key alt+n
+wait 1
+click 1180 800
+type OKAY drop base
+key Return
+wait 2
+key alt+n
+wait 1
+click 1180 800
+type OKAY twice base
+key Return
+wait 2
+key alt+n
+wait 1
+click 1180 800
+type OKAY gone base
+key Return
+wait 2
+key alt+n
+wait 1
+click 1180 800
+type OKAY last base
+key Return
+wait 2
+click 1040 90
+wait 1
+
+# The open dropdown lists seven chats, newest first: "OKAY last base", "OKAY gone base",
+# "OKAY twice base", "OKAY drop base", "OKAY result base", "OKAY exit base" and "PROCESS1
+# fresh chat". None has "(cannot resume)".
+shot chats-ready
+
+key Escape
+wait 1
+key ctrl+q
+wait 3

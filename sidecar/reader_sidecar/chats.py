@@ -27,7 +27,7 @@ from claude_agent_sdk.types import CanUseTool
 
 from .cli import bundled_cli_path
 from .context import build_prefix
-from .errors import CRASH_TYPES, error_kind, error_message, redact, turn_kind, turn_message
+from .errors import CRASH_TYPES, SESSION_MISSING, error_kind, error_message, redact, turn_kind, turn_message
 from .io import Writer
 from .permissions import Permissions
 from .prompts import READER_PROMPT
@@ -249,7 +249,12 @@ class Chat:
                     silent = not message.is_error and not produced and not self._interrupted
                     if reported or silent:
                         log.error("chat %s: reply failed with an error result, kind %s", self.chat_id, failure)
+                        gone = failure == SESSION_MISSING
+                        if gone:
+                            self._on_crash(self)
                         await self._send_error(turn_message(failure, message), seq, kind=failure)
+                        if gone:
+                            await self._disconnect_closed()
                         return
                 for out in to_outbound(self.chat_id, message, cost):
                     await self._writer.send(out)
@@ -296,10 +301,14 @@ class Chat:
             self._on_crash(self)
         await self._send_error(error_message(exc, kind), seq, kind=kind)
         if crashed:
-            try:
-                await self.client.disconnect()
-            except Exception as close_exc:
-                log.info("chat %s: disconnect after a crash raised %s", self.chat_id, type(close_exc).__name__)
+            await self._disconnect_closed()
+
+    async def _disconnect_closed(self) -> None:
+        """Disconnect the client of a chat that has left the registry."""
+        try:
+            await self.client.disconnect()
+        except Exception as close_exc:
+            log.info("chat %s: disconnect after a crash raised %s", self.chat_id, type(close_exc).__name__)
 
     async def _drop_connection(self) -> None:
         """Forget a CLI that died after an interrupt.

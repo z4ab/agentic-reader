@@ -292,7 +292,7 @@ def run2(fix):
                f"run 2: the continued chat's first prompt lacks the DOOMED message {m.get('text')!r}:\n{first}")
     expect(any(t.rstrip().endswith(N1) for t in to_new),
            f"run 2: no prompt to the continued chat ends with the typed message: {to_new}")
-    expect(errors(p1) == [("process", d["id"])],
+    expect(errors(p1) == [("session_missing", d["id"])],
            f"run 2, first sidecar: the only error should be DOOMED's failed resume, got {errors(p1)}")
     expect(fake_events(p1, "crash"), "run 2: the first sidecar did not crash on BRAVO three")
 

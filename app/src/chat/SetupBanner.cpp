@@ -31,7 +31,13 @@ ErrorAction errorAction(std::string_view kind)
 
 bool errorClosesChat(std::string_view kind)
 {
-    return kind == "unknown_chat" || kind == "cli_missing" || kind == "process";
+    return kind == "unknown_chat" || kind == "cli_missing" || kind == "process"
+           || kind == "session_missing";
+}
+
+bool errorFailsResume(std::string_view kind)
+{
+    return kind == "session_missing";
 }
 
 bool needsSetup(const Settings& settings)
