@@ -59,10 +59,8 @@ bool SearchWorker::post(const Job& job, SearchResult result)
 
 void SearchWorker::run()
 {
-    // Opened here so a large file does not stall the UI thread.
-    std::string error;
-    const std::unique_ptr<PdfDocument> doc = PdfDocument::open(m_path, m_password, error);
-    const int pageCount = doc ? doc->pageCount() : 0;
+    // Opened by the first real search and kept until the worker is destroyed.
+    std::unique_ptr<PdfDocument> doc;
 
     std::unique_lock lock(m_mutex);
     for (;;) {
@@ -76,6 +74,13 @@ void SearchWorker::run()
         const auto cancelled = [this, &job] { return m_serial != job.serial; };
         bool finished = true;
         if (!job.query.empty()) {
+            // Opened here, without the lock, so a large file does not stall
+            // the UI thread. A failed open is tried again by the next search.
+            if (!doc) {
+                std::string error;
+                doc = PdfDocument::open(m_path, m_password, error);
+            }
+            const int pageCount = doc ? doc->pageCount() : 0;
             for (int page = 0; page < pageCount; ++page) {
                 std::vector<RectPts> matches = doc->search(page, job.query, job.matchCase, cancelled);
                 if (cancelled()) {

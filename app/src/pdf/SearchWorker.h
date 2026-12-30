@@ -33,10 +33,13 @@ wxDECLARE_EVENT(EVT_SEARCH_RESULT, wxThreadEvent);
 // Searches a document on its own thread with its own PdfDocument opened from
 // `path` with `password` (empty for an unencrypted file), and queues the
 // results to `sink` as EVT_SEARCH_RESULT: one per page with a match, in page
-// order, as soon as that page is searched, then one done result. When the
-// document cannot be opened, or the query is empty, a search posts only the
-// done result. The destructor stops the thread and joins it, so `sink` must
-// outlive this object.
+// order, as soon as that page is searched, then one done result.
+// The document is opened on the thread by the first search with a non-empty
+// query, and stays open until this object is destroyed. When it cannot be
+// opened, or the query is empty, a search posts only the done result; the next
+// search tries the open again. start() and cancel() never wait for the open.
+// The destructor stops the thread and joins it, waiting for an open in
+// progress, so `sink` must outlive this object.
 class SearchWorker
 {
 public:
