@@ -54,8 +54,8 @@
 #     view and becomes the top entry. Its title comes from its first message.
 #   - Every user message is appended to the chat's JSONL when sent, every
 #     `result` appends the whole reply (with cost_usd) when it arrives. A
-#     reply that ends with an `error` appends nothing besides the user
-#     message.
+#     reply that ends with an `error` or a crash appends the text so far,
+#     marked incomplete, with no cost (M13.3).
 #   - Rename opens a wxTextEntryDialog holding the title: Ctrl+A, typing and
 #     Return set the new title.
 #   - Delete asks first with a wxMessageDialog (Yes/No buttons, so Alt+Y
@@ -69,7 +69,7 @@
 #     "cannot resume" (a notice in the view, the dropdown entry, or both, with
 #     those words), it is not opened again, and a wxButton
 #     "&Continue in new chat" appears in the chat pane without moving the
-#     input. Alt+C presses it: a new chat (new_chat, a new id) is selected,
+#     input. The steps click it: a new chat (new_chat, a new id) is selected,
 #     and its first prompt carries the last 20 messages of the failed chat
 #     followed by the user's message (chatlist::continuePrompt, see
 #     tests/test_chat_list.cpp). That first prompt may go out at once or with

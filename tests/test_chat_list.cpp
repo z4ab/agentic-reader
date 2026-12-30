@@ -1,3 +1,29 @@
+// M13.3: spec tests for replies that ended without `result`, or were stopped:
+// ChatMessage::incomplete, ChatList::addIncompleteReply, the last parameter of
+// addResult and the label in continuePrompt. tests/test_project_transcript.cpp
+// covers the JSONL, tests/acceptance/m13.3.sh when ChatPanel saves.
+//
+// Interface choices where the spec is silent (the implementer conforms or
+// files a TEST DISPUTE):
+//
+//   // In ChatList. Appends {"assistant", text, now, no cost, incomplete} and
+//   // sets updated to now. Leaves the title and the session id alone.
+//   bool addIncompleteReply(const std::string& id, const std::string& text,
+//                           std::string& error);
+//   bool addResult(const std::string& id, const std::string& replyText,
+//                  const protocol::Result& result, std::string& error,
+//                  bool incomplete = false);
+//
+//   - ChatMessage::incomplete is the last member, so the four-value
+//     initializers in the existing tests keep their meaning.
+//   - The text is stored unchanged, trailing spaces included, as addResult
+//     does. Skipping blank text is ChatPanel's job (spec 4), so ChatList is
+//     not tested with it.
+//   - `error` ends empty on success, as for addUserMessage.
+//   - In continuePrompt the label stands on the line before the text, as
+//     "[assistant]" does today, and complete replies keep "[assistant]".
+//   - attach() keeps the flag, because it writes the same messages.
+//
 // M9.2: spec tests for chatlist::neighbor, the step to the next or previous
 // chat that Ctrl+Tab and Ctrl+Shift+Tab use. tests/acceptance/m9.2.sh checks
 // the keys on screen.
@@ -1166,4 +1192,238 @@ TEST_CASE("chat_list: neighbor follows the order given, and two ids are each oth
     const std::vector<std::string> two{"x", "y"};
     CHECK(chatlist::neighbor(two, "x", 1) == "y");
     CHECK(chatlist::neighbor(two, "x", -1) == "y");
+}
+
+// ---- M13.3: replies that did not finish ------------------------------------
+
+TEST_CASE("chat_list: an incomplete reply is appended with the flag, no cost and no session id")
+{
+    TempDir tmp;
+    FakeClock time;
+    const auto project = openOk(tmp.path());
+    ChatList list(project.get(), time.clock());
+    std::string error;
+    const std::string id = list.create(error);
+    time.now = "2026-10-12T10:00:01Z";
+    REQUIRE(list.addUserMessage(id, "Question one", error));
+
+    time.now = "2026-10-12T10:00:09Z";
+    error = "stale";
+    REQUIRE(list.addIncompleteReply(id, "Half an\n\nanswer ", error));
+    CHECK(error.empty());
+
+    REQUIRE(list.find(id) != nullptr);
+    CHECK(list.find(id)->updated == "2026-10-12T10:00:09Z");
+    CHECK(list.find(id)->title == "Question one");
+    CHECK_FALSE(list.find(id)->sessionId.has_value());
+    CHECK(diskChat(tmp.path(), id)["updated"] == "2026-10-12T10:00:09Z");
+    CHECK(diskChat(tmp.path(), id)["session_id"].is_null());
+
+    const auto lines = readLines(jsonlPath(tmp.path(), id));
+    REQUIRE(lines.size() == 2);
+    CHECK_FALSE(json::parse(lines[0]).contains("incomplete"));
+    const json reply = json::parse(lines[1]);
+    CHECK(reply["role"] == "assistant");
+    CHECK(reply["text"] == "Half an\n\nanswer ");
+    CHECK(reply["ts"] == "2026-10-12T10:00:09Z");
+    CHECK(reply["incomplete"] == true);
+    CHECK_FALSE(reply.contains("cost_usd"));
+
+    // The next app start shows it the same way.
+    const auto reopened = openOk(tmp.path());
+    const auto transcript = ChatList(reopened.get()).transcript(id);
+    REQUIRE(transcript.size() == 2);
+    CHECK_FALSE(transcript[0].incomplete);
+    CHECK(transcript[1].role == "assistant");
+    CHECK(transcript[1].text == "Half an\n\nanswer ");
+    CHECK(transcript[1].incomplete);
+    CHECK_FALSE(transcript[1].costUsd.has_value());
+}
+
+TEST_CASE("chat_list: an incomplete reply keeps the session id the chat has")
+{
+    TempDir tmp;
+    FakeClock time;
+    const auto project = openOk(tmp.path());
+    ChatList list(project.get(), time.clock());
+    std::string error;
+    const std::string older = list.create(error);
+    REQUIRE(list.addUserMessage(older, "Question one", error));
+    REQUIRE(list.addResult(older, "One.", resultFor(older, "sess-1"), error));
+    time.now = "2026-10-12T10:01:00Z";
+    const std::string newer = list.create(error);
+    REQUIRE(ids(list.chats()) == std::vector<std::string>{newer, older});
+
+    time.now = "2026-10-12T10:02:00Z";
+    REQUIRE(list.addIncompleteReply(older, "Tw", error));
+    CHECK(list.find(older)->sessionId == std::optional<std::string>("sess-1"));
+    CHECK(diskChat(tmp.path(), older)["session_id"] == "sess-1");
+    // `updated` moved, so the chat is first in the list.
+    CHECK(ids(list.chats()) == std::vector<std::string>{older, newer});
+}
+
+TEST_CASE("chat_list: an incomplete reply without a project stays in memory")
+{
+    TempDir cwd;
+    ScopedCwd inCwd(cwd.path());
+    FakeClock time;
+    ChatList list(nullptr, time.clock());
+    std::string error;
+    const std::string id = list.create(error);
+    REQUIRE(list.addUserMessage(id, "Unsaved question", error));
+    time.now = "2026-10-12T10:00:04Z";
+    REQUIRE(list.addIncompleteReply(id, "Unsaved par", error));
+    CHECK(error.empty());
+
+    CHECK(list.find(id)->updated == "2026-10-12T10:00:04Z");
+    CHECK_FALSE(list.find(id)->sessionId.has_value());
+    const auto transcript = list.transcript(id);
+    REQUIRE(transcript.size() == 2);
+    CHECK_FALSE(transcript[0].incomplete);
+    CHECK(transcript[1].role == "assistant");
+    CHECK(transcript[1].text == "Unsaved par");
+    CHECK(transcript[1].ts == "2026-10-12T10:00:04Z");
+    CHECK(transcript[1].incomplete);
+    CHECK_FALSE(transcript[1].costUsd.has_value());
+    CHECK(dirIsEmpty(cwd.path()));
+}
+
+TEST_CASE("chat_list: saving an unsaved project writes the flag of its incomplete replies")
+{
+    TempDir tmp;
+    ChatList list(nullptr);
+    std::string error;
+    const std::string id = list.create(error);
+    REQUIRE(list.addUserMessage(id, "Unsaved question", error));
+    REQUIRE(list.addIncompleteReply(id, "Unsaved par", error));
+
+    const auto project = openOk(tmp.path());
+    REQUIRE(list.attach(project.get(), error));
+    const auto lines = readLines(jsonlPath(tmp.path(), id));
+    REQUIRE(lines.size() == 2);
+    CHECK_FALSE(json::parse(lines[0]).contains("incomplete"));
+    CHECK(json::parse(lines[1])["text"] == "Unsaved par");
+    CHECK(json::parse(lines[1])["incomplete"] == true);
+}
+
+TEST_CASE("chat_list: an incomplete reply for an unknown id is refused without changes")
+{
+    TempDir tmp;
+    const auto project = openOk(tmp.path());
+    ChatList list(project.get());
+    std::string error;
+    const std::string id = list.create(error);
+    const std::string before = readFile(projectJson(tmp.path()));
+
+    error.clear();
+    CHECK_FALSE(list.addIncompleteReply("no-such-chat", "text", error));
+    CHECK_FALSE(error.empty());
+    CHECK(ids(list.chats()) == std::vector<std::string>{id});
+    CHECK(readFile(projectJson(tmp.path())) == before);
+    CHECK_FALSE(fs::exists(jsonlPath(tmp.path(), "no-such-chat")));
+}
+
+TEST_CASE("chat_list: an incomplete reply of a read-only project is kept in memory")
+{
+    TempDir tmp;
+    const std::string original = R"({"version": 99, "open_file": null, "files": {}, "chats": []})";
+    writeFile(projectJson(tmp.path()), original);
+    const auto project = openOk(tmp.path());
+    REQUIRE(project->readOnly());
+    FakeClock time;
+    ChatList list(project.get(), time.clock());
+    std::string error;
+    const std::string id = list.create(error);
+
+    time.now = "2026-10-12T10:00:04Z";
+    error.clear();
+    CHECK_FALSE(list.addIncompleteReply(id, "Kept in mem", error));
+    CHECK_FALSE(error.empty());
+    CHECK(list.find(id)->updated == "2026-10-12T10:00:04Z");
+    const auto transcript = list.transcript(id);
+    REQUIRE(transcript.size() == 1);
+    CHECK(transcript[0].text == "Kept in mem");
+    CHECK(transcript[0].incomplete);
+    CHECK(readFile(projectJson(tmp.path())) == original);
+}
+
+TEST_CASE("chat_list: an incomplete reply after a failed write stays in memory, in order")
+{
+    TempDir tmp;
+    const auto project = openOk(tmp.path());
+    ChatList list(project.get());
+    std::string error;
+    const std::string id = list.create(error);
+    // A directory where the transcript goes makes the append fail, for root too.
+    const fs::path file = jsonlPath(tmp.path(), id);
+    fs::create_directories(file);
+    error.clear();
+    CHECK_FALSE(list.addUserMessage(id, "Not on disk", error));
+    CHECK_FALSE(error.empty());
+    fs::remove(file);
+
+    // Writing works again, but the reply must not reach the file without its
+    // question.
+    error.clear();
+    CHECK_FALSE(list.addIncompleteReply(id, "Not on disk eith", error));
+    CHECK_FALSE(error.empty());
+    CHECK_FALSE(fs::exists(file));
+    const auto transcript = list.transcript(id);
+    REQUIRE(transcript.size() == 2);
+    CHECK(transcript[0].text == "Not on disk");
+    CHECK_FALSE(transcript[0].incomplete);
+    CHECK(transcript[1].text == "Not on disk eith");
+    CHECK(transcript[1].incomplete);
+}
+
+TEST_CASE("chat_list: a result after Stop is saved with its cost, session id and the flag")
+{
+    TempDir tmp;
+    FakeClock time;
+    const auto project = openOk(tmp.path());
+    ChatList list(project.get(), time.clock());
+    std::string error;
+    const std::string id = list.create(error);
+    REQUIRE(list.addUserMessage(id, "Stop me", error));
+    time.now = "2026-10-12T10:00:09Z";
+    REQUIRE(list.addResult(id, "Stopped he", resultFor(id, "sess-1", 0.0123), error, true));
+    REQUIRE(list.addUserMessage(id, "Finish now", error));
+    REQUIRE(list.addResult(id, "Whole.", resultFor(id, "sess-1", 0.002), error));
+    REQUIRE(list.addResult(id, "Whole too.", resultFor(id, "sess-1", 0.002), error, false));
+
+    CHECK(diskChat(tmp.path(), id)["session_id"] == "sess-1");
+    const auto lines = readLines(jsonlPath(tmp.path(), id));
+    REQUIRE(lines.size() == 5);
+    const json stopped = json::parse(lines[1]);
+    CHECK(stopped["role"] == "assistant");
+    CHECK(stopped["text"] == "Stopped he");
+    CHECK(stopped["ts"] == "2026-10-12T10:00:09Z");
+    CHECK(stopped["incomplete"] == true);
+    REQUIRE(stopped.contains("cost_usd"));
+    CHECK(stopped["cost_usd"].get<double>() == doctest::Approx(0.0123));
+    CHECK_FALSE(json::parse(lines[3]).contains("incomplete"));
+    CHECK_FALSE(json::parse(lines[4]).contains("incomplete"));
+
+    const auto transcript = list.transcript(id);
+    REQUIRE(transcript.size() == 5);
+    CHECK(transcript[1].incomplete);
+    CHECK_FALSE(transcript[3].incomplete);
+}
+
+TEST_CASE("chat_list: continuePrompt labels an incomplete reply")
+{
+    ChatMessage cut{"assistant", "The first ha", "2026-10-12T10:00:05Z", std::nullopt};
+    cut.incomplete = true;
+    const std::vector<ChatMessage> transcript{
+        {"user", "Question one", "2026-10-12T10:00:00Z", std::nullopt},
+        cut,
+        {"user", "Question two", "2026-10-12T10:01:00Z", std::nullopt},
+        {"assistant", "A whole answer", "2026-10-12T10:01:05Z", 0.001},
+    };
+    const std::string prompt = chatlist::continuePrompt(transcript, "Go on.");
+    INFO("prompt: " << prompt);
+    CHECK(prompt.find("[assistant, incomplete]\nThe first ha") != std::string::npos);
+    CHECK(prompt.find("[assistant]\nA whole answer") != std::string::npos);
+    const std::string label = "[assistant, incomplete]";
+    CHECK(prompt.find(label) == prompt.rfind(label));
 }

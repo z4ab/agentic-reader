@@ -98,8 +98,8 @@ public:
     // selected chat in the restarted sidecar.
     void onSidecarDown(const wxString& reason);
 
-    // The owner is about to restart the sidecar on purpose. Interrupts a
-    // running reply and ends it with "Stopped.".
+    // The owner is about to restart the sidecar on purpose, or to quit.
+    // Interrupts a running reply, ends it with "Stopped." and saves its text.
     void interruptReply();
 
     // The owner restarted the sidecar. Shows `notice`, makes the pane
@@ -146,6 +146,9 @@ private:
     // Shows a failed write of the chat list once per project.
     void noteSaveError(const std::string& error);
     std::string chatLabel(const ChatInfo& chat) const;
+    // Ends the running reply: its text and `trailerHtml` stay in the view. A
+    // text that onResult() has not saved goes to the transcript as an
+    // incomplete reply, unless it is blank.
     void endReply(const std::string& trailerHtml);
     void updateButtons();
     // Shows the banner or the chip and the input, and Retry when it applies.
@@ -247,7 +250,8 @@ private:
     std::string m_historyHtml;
     std::string m_replyHtml;
     std::string m_reply;
-    // The whole text of the running reply, saved at its `result`.
+    // The text of the running reply that is not in the transcript yet. Saved
+    // when the reply ends.
     std::string m_replyText;
 
     // Permission requests waiting for the dialog, and the one it shows.

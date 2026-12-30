@@ -33,6 +33,11 @@ L2 = "LOOSE two: second unsaved chat"
 
 COST = 0.0010
 
+# What the fake streamed before the "#fail" error and the "#crash" exit. Saved
+# since M13.3 as an assistant line with "incomplete": true and no cost.
+FAIL_TEXT = "Checking the document... "
+CRASH_TEXT = "Working on it"
+
 
 def fail(reason):
     print(f"m6.4-check: FAIL {reason}", file=sys.stderr)
@@ -135,26 +140,38 @@ class Project:
 
 
 def check_roles_texts(project, chat, expected, label):
-    """`expected` is a list of (role, text or None); None means any text."""
+    """`expected` is a list of (role, text or None); None means any text.
+
+    The role "incomplete" is an assistant line of a reply that did not finish.
+    """
     t = project.transcript(chat["id"])
     got = [(m.get("role"), m.get("text")) for m in t]
     expect(len(t) == len(expected),
            f"{label}: transcript has {len(t)} lines, expected {len(expected)}: {got}")
     for i, ((role, text), m) in enumerate(zip(expected, t)):
+        incomplete = role == "incomplete"
+        if incomplete:
+            role = "assistant"
+            expect(m.get("incomplete") is True,
+                   f"{label}: line {i + 1} incomplete {m.get('incomplete')!r}, expected true")
+            expect("cost_usd" not in m, f"{label}: line {i + 1} did not finish but has a cost")
+        else:
+            expect("incomplete" not in m, f"{label}: line {i + 1} is marked incomplete")
         expect(m.get("role") == role, f"{label}: line {i + 1} role {m.get('role')!r}, expected {role!r}")
         if text is not None:
             expect(m.get("text") == text,
                    f"{label}: line {i + 1} text {m.get('text')!r}, expected {text!r}")
         expect(isinstance(m.get("ts"), str) and m["ts"], f"{label}: line {i + 1} has no ts")
-        if role == "assistant":
+        if role == "assistant" and not incomplete:
             cost = m.get("cost_usd")
             expect(isinstance(cost, (int, float)) and abs(cost - COST) < 1e-9,
                    f"{label}: line {i + 1} cost_usd {cost!r}, expected {COST}")
 
 
 def check_assistant_lines(project, chat, procs, label):
-    """Every assistant line is a whole reply the fake finished with `result`."""
-    got = [m.get("text") for m in project.transcript(chat["id"]) if m.get("role") == "assistant"]
+    """Every complete assistant line is a whole reply the fake finished with `result`."""
+    got = [m.get("text") for m in project.transcript(chat["id"])
+           if m.get("role") == "assistant" and not m.get("incomplete")]
     want = replies(procs, chat["id"])
     expect(got == want, f"{label}: assistant lines {got!r}, the fake's replies were {want!r}")
 
@@ -206,7 +223,7 @@ def run1(fix):
 
     check_roles_texts(project, a, [("user", A1), ("assistant", None), ("user", A2), ("assistant", None)], "ALPHA")
     check_roles_texts(project, b, [("user", B1), ("assistant", None), ("user", B2), ("assistant", None)], "BRAVO")
-    check_roles_texts(project, f, [("user", F1)], "FAILFIRST")
+    check_roles_texts(project, f, [("user", F1), ("incomplete", FAIL_TEXT)], "FAILFIRST")
     check_roles_texts(project, d, [("user", D1), ("assistant", None)], "DOOMED")
     for chat, label in ((a, "ALPHA"), (b, "BRAVO"), (d, "DOOMED")):
         check_assistant_lines(project, chat, procs, label)
@@ -301,8 +318,10 @@ def run2(fix):
     check_roles_texts(project, a, [("user", A1), ("assistant", None), ("user", A2), ("assistant", None),
                                    ("user", A3), ("assistant", None), ("user", A4), ("assistant", None)], "ALPHA")
     check_roles_texts(project, b, [("user", B1), ("assistant", None), ("user", B2), ("assistant", None),
-                                   ("user", B3), ("user", B4), ("assistant", None)], "BRAVO")
-    check_roles_texts(project, f, [("user", F1), ("user", F2), ("assistant", None)], "FAILFIRST")
+                                   ("user", B3), ("incomplete", CRASH_TEXT),
+                                   ("user", B4), ("assistant", None)], "BRAVO")
+    check_roles_texts(project, f, [("user", F1), ("incomplete", FAIL_TEXT),
+                                   ("user", F2), ("assistant", None)], "FAILFIRST")
     check_roles_texts(project, d, [("user", D1), ("assistant", None), ("user", D2)], "DOOMED")
     for chat, label in ((a, "ALPHA"), (b, "BRAVO"), (f, "FAILFIRST"), (d, "DOOMED"), (n, "continued")):
         check_assistant_lines(project, chat, both, label)

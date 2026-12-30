@@ -16,6 +16,10 @@ add_executable(test_chat_list_attach test_chat_list_attach.cpp)
 target_link_libraries(test_chat_list_attach PRIVATE doctest::doctest nlohmann_json::nlohmann_json reader_core)
 add_test(NAME chat_list_attach COMMAND test_chat_list_attach)
 
+add_executable(test_chat_list_stopped test_chat_list_stopped.cpp)
+target_link_libraries(test_chat_list_stopped PRIVATE doctest::doctest nlohmann_json::nlohmann_json reader_core)
+add_test(NAME chat_list_stopped COMMAND test_chat_list_stopped)
+
 add_executable(test_citations test_citations.cpp)
 target_link_libraries(test_citations PRIVATE doctest::doctest reader_core)
 add_test(NAME citations COMMAND test_citations)

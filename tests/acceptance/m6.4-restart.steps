@@ -13,7 +13,7 @@
 #             sess-doomed-<id>, which the fake cannot resume: the first prompt
 #             after its resume fails with `error` process ("No conversation
 #             found with session ID: sess-doomed-...") and closes the chat
-#   FAILFIRST one user message, no reply, session_id null
+#   FAILFIRST one user message, an incomplete reply (M13.3), session_id null
 #   ALPHA     2 exchanges, session sess-<id>
 # Every selection below uses End, because each time the chat to open is the
 # last entry.
@@ -71,8 +71,8 @@ key End
 wait 2
 
 # FAILFIRST selected (it has no session_id): the dropdown reads "FAILFIRST
-# one: this first reply fails #fail", the view shows that one user message
-# and no reply. No red notice, no "cannot resume" mark, Send enabled.
+# one: this first reply fails #fail", the view shows that one user message,
+# "Checking the document..." and a grey "Incomplete reply" (M13.3). No red notice, no "cannot resume" mark, Send enabled.
 shot failfirst-reopened
 
 click 1180 800
@@ -81,7 +81,7 @@ key Return
 wait 3
 
 # FAILFIRST works: "FAILFIRST two: try again" and "Answer 1 in this session.
-# You said: FAILFIRST two: try again." under the first message. No red
+# You said: FAILFIRST two: try again." under the incomplete reply. No red
 # notice.
 shot failfirst-recovered
 
@@ -111,7 +111,8 @@ wait 3
 # the bottom of the pane.
 shot cannot-resume
 
-key alt+c
+# Press "Continue in new chat". Alt+C, its key in M6.4, opens the Chat menu now.
+click 1073 855
 wait 3
 click 1180 800
 type NEW one: continue where we left off

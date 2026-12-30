@@ -1,5 +1,12 @@
 // M6.1 spec item 4: chat transcripts in .reader/chats/<chat_id>.jsonl.
 // Implementer-added tests. The tester's tests/test_project.cpp covers the rest.
+//
+// M13.3 (tester): ChatMessage::incomplete, a bool that is false by default and
+// written as "incomplete": true only when set. Choices where the spec is
+// silent: it is the last member of ChatMessage, so four-value initializers
+// keep their meaning; any role round-trips it, because the file format does
+// not depend on the role; null, numbers, arrays and objects count as
+// non-boolean, like the spec's "x".
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
@@ -149,4 +156,70 @@ TEST_CASE("project transcript append is refused on a read-only project")
     CHECK_FALSE(project->appendMessage("c1", ChatMessage{"user", "x", "t", std::nullopt}, error));
     CHECK_FALSE(error.empty());
     CHECK_FALSE(fs::exists(tmp.path() / ".reader" / "chats" / "c1.jsonl"));
+}
+
+TEST_CASE("project transcript round-trips the incomplete flag and writes it only when true")
+{
+    CHECK_FALSE(ChatMessage{}.incomplete);
+
+    TempDir tmp;
+    const auto project = openOk(tmp.path());
+    ChatMessage cut{"assistant", "Half an ans", "2026-10-08T10:00:05Z", std::nullopt};
+    cut.incomplete = true;
+    ChatMessage stopped{"assistant", "Stopped he", "2026-10-08T10:01:05Z", 0.0125};
+    stopped.incomplete = true;
+    std::string error;
+    REQUIRE(project->appendMessage("c1", ChatMessage{"user", "Q", "2026-10-08T10:00:00Z", std::nullopt}, error));
+    REQUIRE(project->appendMessage("c1", cut, error));
+    REQUIRE(project->appendMessage("c1", stopped, error));
+    REQUIRE(project->appendMessage("c1", ChatMessage{"assistant", "Whole", "2026-10-08T10:02:05Z", 0.001}, error));
+
+    const auto lines = readLines(tmp.path() / ".reader" / "chats" / "c1.jsonl");
+    REQUIRE(lines.size() == 4);
+    CHECK_FALSE(json::parse(lines[0]).contains("incomplete"));
+    CHECK(json::parse(lines[1])["incomplete"] == true);
+    CHECK_FALSE(json::parse(lines[1]).contains("cost_usd"));
+    CHECK(json::parse(lines[2])["incomplete"] == true);
+    CHECK(json::parse(lines[2])["cost_usd"] == doctest::Approx(0.0125));
+    CHECK_FALSE(json::parse(lines[3]).contains("incomplete"));
+
+    const auto messages = openOk(tmp.path())->transcript("c1");
+    REQUIRE(messages.size() == 4);
+    CHECK_FALSE(messages[0].incomplete);
+    CHECK(messages[1].incomplete);
+    CHECK(messages[1].text == "Half an ans");
+    CHECK_FALSE(messages[1].costUsd.has_value());
+    CHECK(messages[2].incomplete);
+    REQUIRE(messages[2].costUsd.has_value());
+    CHECK(*messages[2].costUsd == doctest::Approx(0.0125));
+    CHECK_FALSE(messages[3].incomplete);
+}
+
+TEST_CASE("project transcript keeps a message whose incomplete value is not a boolean")
+{
+    TempDir tmp;
+    const fs::path dir = tmp.path() / ".reader" / "chats";
+    fs::create_directories(dir);
+    const std::vector<std::string> values{"\"x\"", "\"true\"", "1", "null", "[true]", "{}", "false"};
+    {
+        std::ofstream out(dir / "c3.jsonl");
+        for (const std::string& value : values) {
+            out << R"({"role":"assistant","text":"kept","ts":"t","cost_usd":0.5,"incomplete":)" << value << "}\n";
+        }
+        out << R"({"role":"assistant","text":"missing","ts":"t"})" << "\n";
+        out << R"({"role":"assistant","text":"cut","ts":"t","incomplete":true})" << "\n";
+    }
+
+    const auto messages = openOk(tmp.path())->transcript("c3");
+    REQUIRE(messages.size() == values.size() + 2);
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        INFO("incomplete: " << values[i]);
+        CHECK(messages[i].text == "kept");
+        CHECK(messages[i].costUsd.has_value());
+        CHECK_FALSE(messages[i].incomplete);
+    }
+    CHECK(messages[values.size()].text == "missing");
+    CHECK_FALSE(messages[values.size()].incomplete);
+    CHECK(messages.back().text == "cut");
+    CHECK(messages.back().incomplete);
 }

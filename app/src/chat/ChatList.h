@@ -28,9 +28,13 @@ std::string utcNow();
 // ellipsis is added.
 std::string titleFor(const std::string& text);
 
+// True when `text` is empty or only ASCII whitespace.
+bool isBlank(const std::string& text);
+
 // The first prompt of a chat continued from one that cannot resume: the last
 // kContextMessages messages of `transcript`, oldest first, as context, then
-// `text`, which ends the prompt. An empty transcript gives exactly `text`.
+// `text`, which ends the prompt. A reply that did not finish is labelled
+// "[assistant, incomplete]". An empty transcript gives exactly `text`.
 std::string continuePrompt(const std::vector<ChatMessage>& transcript, const std::string& text);
 
 // The message that opens `chat` in the sidecar: resume_chat when the chat has
@@ -82,9 +86,17 @@ public:
 
     // After every `result` (never per text_delta): appends {"assistant",
     // replyText, now, result.costUsd}, sets updated to now, and stores
-    // result.sessionId while the chat has none.
+    // result.sessionId while the chat has none. `incomplete` marks a reply the
+    // user stopped. Such a reply with a blank text adds no message, but the
+    // rest is stored, so the chat can resume.
     bool addResult(const std::string& id, const std::string& replyText,
-                   const protocol::Result& result, std::string& error);
+                   const protocol::Result& result, std::string& error,
+                   bool incomplete = false);
+
+    // After a reply that ended without `result`: appends {"assistant", text,
+    // now} marked incomplete, with no cost, and sets updated to now. The
+    // session id stays as it is.
+    bool addIncompleteReply(const std::string& id, const std::string& text, std::string& error);
 
     bool rename(const std::string& id, const std::string& title, std::string& error);
 

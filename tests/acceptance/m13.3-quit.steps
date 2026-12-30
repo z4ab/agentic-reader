@@ -1,0 +1,21 @@
+# M13.3 acceptance, run 2 of 3: quit while a reply runs. Run through
+# tests/acceptance/m13.3.sh after run 1. Choices and layout are in m13.3.steps.
+wait 4
+
+# The app starts in the chat used last, AUTHERR: its prompt, "First piece of AUTHERR,
+# second piece of AUTHERR." and the grey "Incomplete reply". The input is back.
+shot auth-error-after-restart
+
+key alt+n
+wait 1
+click 1180 800
+type HOLD until quit
+key Return
+wait 2
+
+# The reply is running: "First piece of HOLD, second piece of HOLD." with nothing under
+# it, Send disabled and Stop enabled.
+shot reply-running
+
+key ctrl+q
+wait 4

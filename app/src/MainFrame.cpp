@@ -884,6 +884,8 @@ void MainFrame::onQuit(wxCommandEvent& /*event*/)
 void MainFrame::onClose(wxCloseEvent& event)
 {
     saveProjectState();
+    // Saves the text of a running reply.
+    m_chat->interruptReply();
     m_sidecar->shutdown();
     event.Skip();
 }

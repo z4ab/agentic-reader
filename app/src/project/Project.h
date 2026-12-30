@@ -63,6 +63,8 @@ struct ChatMessage
     std::string text;
     std::string ts;
     std::optional<double> costUsd;
+    // A reply that was stopped or failed: `text` is what had arrived.
+    bool incomplete = false;
 };
 
 // A project folder: the PDFs under it and its .reader/ state.

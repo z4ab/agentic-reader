@@ -1,0 +1,136 @@
+# M13.3 acceptance, run 3 of 3: the restart after run 2, then a failed resume, a settings
+# restart and a project switch during a reply, and a quit after an unanswered Stop. Run
+# through tests/acceptance/m13.3.sh after run 2. Choices and layout are in m13.3.steps.
+#
+# The oldest chat is picked as in m6.4-restart.steps: a click on the dropdown, Escape,
+# End. Preferences is driven as in m12.1.steps, the file chooser as in m6.2.steps.
+wait 4
+
+# The text of the reply that was running at the quit is there: "HOLD until quit", "First
+# piece of HOLD, second piece of HOLD." and under it the grey "Incomplete reply". No cost
+# line, no red text.
+shot partial-after-quit
+
+click 1180 800
+type OKAY follow up
+key Return
+wait 2
+
+# The chat goes on: under "Incomplete reply" the new prompt "OKAY follow up" and its
+# reply with a full cost line. No red text.
+shot follow-up
+
+click 1040 90
+wait 1
+key Escape
+wait 1
+key End
+wait 2
+click 1180 800
+type PROCESSERR on resume
+key Return
+wait 2
+
+# The resume of the first chat failed after some text: "OKAY base chat" with its reply
+# and "$0.0010", "PROCESSERR on resume", "First piece of PROCESSERR, second piece of
+# PROCESSERR.", then the red "This chat cannot resume: the agent process failed" and the
+# "Continue in new chat" button. No "Incomplete reply" line yet.
+shot resume-failed-notice
+
+key alt+n
+wait 1
+key ctrl+Tab
+wait 1
+
+# The same chat from its transcript: now "Incomplete reply" stands under the PROCESSERR
+# text, above the red "This chat cannot resume" notice. The first reply has only its
+# "$0.0010" line.
+shot resume-failed-reloaded
+
+# Continue in new chat, clicked because Alt+C opens the Chat menu.
+click 1073 855
+wait 1
+click 1180 800
+type OKAY continued
+key Return
+wait 2
+key alt+n
+wait 1
+click 1180 800
+type HOLD until settings
+key Return
+wait 2
+key alt+e
+wait 1
+key p
+wait 2
+key Tab Tab Tab
+type claude-test-model
+key Return
+wait 4
+
+# The settings restart ended the reply: "First piece of HOLD, second piece of HOLD.",
+# the grey "Stopped." and "Settings changed, sidecar restarted". No "Incomplete reply".
+shot settings-restart-notice
+
+click 1180 800
+type OKAY after settings
+key Return
+wait 2
+key alt+n
+wait 1
+click 1180 800
+type HOLD until switch
+key Return
+wait 2
+key ctrl+o
+wait 2
+key alt+Home
+wait 1
+key ctrl+l
+wait 1
+key space
+key Home
+run xdotool type --delay 0 /tmp/agentic-reader-m13.3/other/paper.pdf
+key End BackSpace
+wait 1
+key Return
+wait 3
+
+# The other project is open (header "other") with an empty new chat. Nothing of the HOLD
+# reply is in the view.
+shot switched-project
+
+key ctrl+o
+wait 2
+key alt+Home
+wait 1
+key ctrl+l
+wait 1
+key space
+key Home
+run xdotool type --delay 0 /tmp/agentic-reader-m13.3/proj/paper.pdf
+key End BackSpace
+wait 1
+key Return
+wait 3
+
+# Back in proj, whose newest chat is "HOLD until switch": its prompt, "First piece of
+# HOLD, second piece of HOLD." and the grey "Incomplete reply".
+shot switched-back
+
+key alt+n
+wait 1
+click 1180 800
+type HANG until quit
+key Return
+wait 2
+key Escape
+wait 1
+
+# Stop was pressed and the sidecar does not answer: "First piece of HANG, second piece of
+# HANG." with nothing under it, Send and Stop both disabled.
+shot stop-unanswered
+
+key ctrl+q
+wait 4
