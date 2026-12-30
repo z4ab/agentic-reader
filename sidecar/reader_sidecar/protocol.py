@@ -151,7 +151,18 @@ class RateLimits:
     seven_day: dict[str, Any] | None
 
 
-Outbound = Ready | TextDelta | ToolUse | PermissionRequest | Result | Error | ChatStarted | RateLimits
+@dataclass(kw_only=True)
+class PdfTools:
+    """Whether the CLI can read PDF pages, which needs `pdftoppm`."""
+
+    type: Literal["pdf_tools"] = field(default="pdf_tools", init=False)
+    available: bool
+    bundled: bool
+
+
+Outbound = (
+    Ready | TextDelta | ToolUse | PermissionRequest | Result | Error | ChatStarted | RateLimits | PdfTools
+)
 
 _INBOUND: dict[str, type[Inbound]] = {
     cls.type: cls

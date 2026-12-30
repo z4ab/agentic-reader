@@ -212,6 +212,19 @@ Each window object holds `utilization`, a number where 1.0 is the whole limit, a
 {"type":"rate_limits","five_hour":{"utilization":0.36,"resets_at":1794010800},"seven_day":{"utilization":0.18,"resets_at":1794326400}}
 ```
 
+### `pdf_tools`
+
+Whether Claude can read PDF pages, which needs `pdftoppm` on the sidecar's `PATH`. The sidecar checks after `open_project` and before each `prompt`, and sends this only when the answer changed. The app assumes `true` when the sidecar starts, so there is none while the tool is there. It has no `chat_id`, because the tool belongs to the machine. A prompt goes to Claude either way.
+
+| field | type | meaning |
+|---|---|---|
+| `available` | boolean | `true` when `pdftoppm` was found. |
+| `bundled` | boolean | `true` in the packaged sidecar, which ships its own `pdftoppm`. A missing one then means a broken install. |
+
+```json
+{"type":"pdf_tools","available":false,"bundled":false}
+```
+
 ### `error`
 
 Reports a failure.

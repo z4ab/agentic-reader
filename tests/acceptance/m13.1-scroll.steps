@@ -1,0 +1,64 @@
+# M13.1 acceptance, run 3 of 3: the message view stays at its newest line when the notice
+# appears or goes away, and stays where the user scrolled to. Run through
+# tests/acceptance/m13.1.sh. "The notice" and the layout are in m13.1.steps.
+wait 4
+key alt+n
+wait 1
+run touch /tmp/agentic-reader-m13.1/pdftoppm
+click 1180 800
+type LONG answer
+key Return
+wait 2
+
+# expect: the view ends with "Line 60 of 60." and its cost line, whole. No notice.
+shot newest-after-hide
+
+run rm /tmp/agentic-reader-m13.1/pdftoppm
+click 1180 800
+type OKAY removed
+key Return
+wait 2
+
+# expect: the notice is in its row. The view ends with "OKAY removed", "Reply to OKAY
+# removed." and its cost line, whole.
+shot newest-after-show
+
+key alt+e
+wait 1
+key p
+wait 2
+key Tab Tab Tab
+type claude-test-model
+key Return
+wait 4
+
+# expect: the restart hid the notice and the new sidecar brought it back, with no message
+# in between. The view ends with "Settings changed, sidecar restarted", whole.
+shot newest-after-restart
+
+click 1180 800
+type SLOWEXIT now
+key Return
+wait 1
+click 1190 400 4
+click 1190 400 4
+click 1190 400 4
+click 1190 400 4
+click 1190 400 4
+click 1190 400 4
+click 1190 400 4
+click 1190 400 4
+
+# expect: the reply still runs (Stop is enabled). The view is scrolled up into the numbered
+# lines, and "SLOWEXIT now" is not in it. The notice is in its row.
+shot scrolled-up
+
+wait 7
+
+# expect: the sidecar exited and restarted ("Assistant ready", Retry shows), so the notice
+# went away and came back. The view did not jump: its first line is the same as in the shot
+# before.
+shot scroll-position-kept
+
+key ctrl+q
+wait 3

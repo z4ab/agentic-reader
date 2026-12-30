@@ -15,6 +15,7 @@
 #include <wx/msgdlg.h>
 #include <wx/settings.h>
 #include <wx/sizer.h>
+#include <wx/stattext.h>
 #include <wx/textctrl.h>
 #include <wx/textdlg.h>
 #include <wx/utils.h>
@@ -282,6 +283,8 @@ ChatPanel::ChatPanel(wxWindow* parent, SidecarClient& sidecar)
 
     m_view = new wxHtmlWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                               wxHW_SCROLLBAR_AUTO | wxBORDER_THEME);
+    m_notice = new wxStaticText(this, wxID_ANY, wxString());
+    m_notice->SetForegroundColour(wxColour(palette().error));
     m_chip = new ContextChip(this);
     m_input = new wxTextCtrl(this, wxID_ANY, wxString(), wxDefaultPosition,
                              wxSize(-1, kInputHeight), wxTE_MULTILINE);
@@ -304,6 +307,7 @@ ChatPanel::ChatPanel(wxWindow* parent, SidecarClient& sidecar)
     auto* sizer = new wxBoxSizer(wxVERTICAL);
     sizer->Add(chatRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, kGap);
     sizer->Add(m_view, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, kGap);
+    sizer->Add(m_notice, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, kGap);
     sizer->Add(m_chip, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, kGap);
     sizer->Add(m_input, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, kGap);
     sizer->Add(m_buttons, 0, wxEXPAND | wxALL, kGap);
@@ -323,6 +327,11 @@ ChatPanel::ChatPanel(wxWindow* parent, SidecarClient& sidecar)
     m_chip->Bind(wxEVT_BUTTON, &ChatPanel::onChipClose, this);
     m_view->Bind(wxEVT_HTML_LINK_CLICKED, &ChatPanel::onLink, this);
     Bind(wxEVT_TIMER, &ChatPanel::onRenderTimer, this);
+    // Before the layout for the new size.
+    Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+        wrapNotice();
+        event.Skip();
+    });
 
     m_continue->Hide();
     updateControls();
@@ -375,7 +384,7 @@ void ChatPanel::setUnavailable(const wxString& reason)
 {
     m_available = false;
     m_historyHtml += redHtml(markdown::escapeText(reason.utf8_string()));
-    updateButtons();
+    updateControls();
     render(true);
 }
 
@@ -561,7 +570,29 @@ void ChatPanel::onSidecarMessage(const protocol::Outbound& msg)
         onResult(*result);
     } else if (const auto* error = std::get_if<protocol::Error>(&msg)) {
         onError(*error);
+    } else if (const auto* tools = std::get_if<protocol::PdfTools>(&msg)) {
+        m_pdfToolsMissing = !tools->available;
+        m_pdfToolsBundled = tools->bundled;
+        updateControls();
     }
+}
+
+wxString ChatPanel::pdfToolsNotice(bool bundled)
+{
+    if (bundled) {
+        return "Claude cannot read PDF pages because part of the app is missing. Reinstall the "
+               "app.";
+    }
+#if defined(_WIN32)
+    return "Claude cannot read PDF pages because pdftoppm was not found. Install Poppler, add its "
+           "bin folder to PATH, then restart the app.";
+#elif defined(__APPLE__)
+    return "Claude cannot read PDF pages because pdftoppm is not installed. Install it with "
+           "\"brew install poppler\", then send your message again.";
+#else
+    return "Claude cannot read PDF pages because pdftoppm is not installed. Install poppler-utils "
+           "(Debian, Ubuntu: sudo apt install poppler-utils), then send your message again.";
+#endif
 }
 
 void ChatPanel::onSidecarDown(const wxString& reason)
@@ -574,6 +605,9 @@ void ChatPanel::onSidecarDown(const wxString& reason)
                                               + reason.utf8_string() + ")"))
                  + greyHtml("Press Retry to send your message again."));
     }
+    // The next sidecar reports a missing tool again.
+    m_pdfToolsMissing = false;
+    updateControls();
     // The open chats died with the process. The selected one is reopened,
     // queued until the restarted sidecar is ready.
     forgetOpenChats();
@@ -592,8 +626,9 @@ void ChatPanel::interruptReply()
 void ChatPanel::onSidecarRestarted(const wxString& notice)
 {
     m_available = true;
+    m_pdfToolsMissing = false;
     m_historyHtml += greyHtml(markdown::escapeText(notice.utf8_string()));
-    updateButtons();
+    updateControls();
     render(true);
     // Queued until the new sidecar is ready.
     forgetOpenChats();
@@ -911,18 +946,38 @@ void ChatPanel::updateButtons()
 
 void ChatPanel::updateControls()
 {
+    const bool follow = atBottom();
     const bool banner = m_setupNeeded || m_keyRejected;
     if (banner) {
         m_banner->setReason(m_setupNeeded ? SetupBanner::Reason::FirstRun
                                           : SetupBanner::Reason::KeyRejected);
     }
     wxSizer* sizer = GetSizer();
+    sizer->Show(m_notice, m_pdfToolsMissing && m_available && !banner);
+    wrapNotice();
     sizer->Show(m_input, !banner);
     sizer->Show(m_buttons, !banner);
     sizer->Show(m_banner, banner);
     updateButtons();
     refreshChip();
     Layout();
+    if (follow)
+        scrollToBottom();
+}
+
+void ChatPanel::wrapNotice()
+{
+    const int width = GetClientSize().x - 2 * kGap;
+    if (!m_notice->IsShown() || width <= 0)
+        return;
+    // wxGTK cuts a notice that is wrapped again at the same width to one line.
+    const wxString text = pdfToolsNotice(m_pdfToolsBundled);
+    if (text == m_noticeText && width == m_noticeWidth)
+        return;
+    m_noticeText = text;
+    m_noticeWidth = width;
+    m_notice->SetLabel(text);
+    m_notice->Wrap(width);
 }
 
 void ChatPanel::scheduleRender()
@@ -949,16 +1004,20 @@ void ChatPanel::render(bool toBottom)
     // bottom when it was following the newest text.
     m_view->Freeze();
     m_view->SetPage(wxString::FromUTF8(html));
-    if (follow) {
-        int unitX = 0;
-        int unitY = 0;
-        m_view->GetScrollPixelsPerUnit(&unitX, &unitY);
-        if (unitY > 0)
-            m_view->Scroll(-1, m_view->GetVirtualSize().y / unitY);
-    } else {
+    if (follow)
+        scrollToBottom();
+    else
         m_view->Scroll(x, y);
-    }
     m_view->Thaw();
+}
+
+void ChatPanel::scrollToBottom()
+{
+    int unitX = 0;
+    int unitY = 0;
+    m_view->GetScrollPixelsPerUnit(&unitX, &unitY);
+    if (unitY > 0)
+        m_view->Scroll(-1, m_view->GetVirtualSize().y / unitY);
 }
 
 bool ChatPanel::atBottom() const

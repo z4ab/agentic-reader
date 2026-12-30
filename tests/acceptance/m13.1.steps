@@ -1,0 +1,170 @@
+# M13.1 acceptance, run 1 of 3: when the notice that Claude cannot read PDF pages shows
+# and hides. Run through tests/acceptance/m13.1.sh (fixture, scratch HOME, and a fake
+# sidecar that looks for /tmp/agentic-reader-m13.1/pdftoppm).
+#
+# "The notice" is this text, wrapped, in a row of its own between the message view and the
+# context chip ("paper.pdf · p. 1"):
+#   Claude cannot read PDF pages because pdftoppm is not installed. Install poppler-utils
+#   (Debian, Ubuntu: sudo apt install poppler-utils), then send your message again.
+#
+# Interface choices where the spec is silent:
+#   - The colour of the notice is free. It must be readable.
+#   - The notice takes whole lines between the view and the chip, and no other row is
+#     there. m13.1-check.py measures the height of that gap in each shot.
+#   - Changing the pane's width wraps the notice again.
+#   - The notice is about the machine, so it also survives a project switch, for which the
+#     sidecar sends nothing.
+#   - It comes back when the key banner goes away without a sidecar restart.
+#
+# Layout these coordinates assume, as in m13.5.steps: 1400x900 window at the screen origin,
+# the sash of the chat pane at x 980, chat input at about (1180, 800). The rows below the
+# message view keep their place, so the notice takes its height from the view.
+# Preferences is driven as in m12.1.steps, the file chooser as in m13.5-switch.steps.
+wait 4
+
+# expect: an empty new chat. The notice is above the chip, whole, wrapped inside the pane,
+# with nothing cut off at the right. Input, Send and Stop are below it, whole.
+shot missing-at-start
+
+click 1180 800
+type OKAY first
+key Return
+wait 2
+
+# expect: "OKAY first", "Reply to OKAY first." and its cost line in the message view. The
+# notice is still there once, in its row, not in the messages. Send is enabled.
+shot prompt-still-answered
+
+key alt+n
+wait 1
+click 1180 800
+type OKAY second
+key Return
+wait 2
+key ctrl+Tab
+wait 1
+
+# expect: the chat "OKAY first" with its messages. The notice is still in its row.
+shot after-chat-switch
+
+drag 980 450 1130 450
+wait 1
+
+# expect: the chat pane is about 270 px wide. The notice has more lines than before, all
+# of its text is readable from "Claude" to "again.", and nothing is cut off or covered.
+shot narrow-pane
+
+drag 1130 450 700 450
+wait 1
+
+# expect: the pane is about 700 px wide. The notice wrapped again to about 2 lines that use
+# the width, with no gap left from the narrow pane.
+shot wide-pane
+
+drag 700 450 980 450
+wait 1
+key ctrl+o
+wait 2
+key alt+Home
+wait 1
+key ctrl+l
+wait 1
+key space
+key Home
+run xdotool type --delay 0 /tmp/agentic-reader-m13.1/other/paper.pdf
+key End BackSpace
+wait 1
+key Return
+wait 3
+
+# expect: the project "other" with an empty new chat, the pane at its first width. The
+# notice is still in its row.
+shot after-project-switch
+
+run touch /tmp/agentic-reader-m13.1/pdftoppm
+click 1180 800
+type OKAY installed
+key Return
+wait 2
+
+# expect: "Reply to OKAY installed." and its cost line. The notice is gone, and the message
+# view reaches down to the chip with no empty row between them.
+shot gone-after-install
+
+run rm /tmp/agentic-reader-m13.1/pdftoppm
+click 1180 800
+type OKAY removed
+key Return
+wait 2
+
+# expect: under the next reply the notice is back in its row.
+shot back-after-removal
+
+click 1180 800
+type EXIT now
+key Return
+wait 5
+
+# expect: the sidecar stopped and restarted: the red "Agent stopped, restarting..." line,
+# Retry, and "Assistant ready" in the status bar. The new sidecar found no tool either, so
+# the notice shows, once.
+shot shown-by-the-next-sidecar
+
+click 1180 800
+type FIXEXIT now
+key Return
+wait 7
+
+# expect: a second red "Agent stopped, restarting..." line, Retry and "Continue in new chat",
+# and "Assistant ready". No notice: the exit hid it, and the new sidecar found the tool.
+shot hidden-by-sidecar-exit
+
+run rm /tmp/agentic-reader-m13.1/pdftoppm
+click 1180 800
+type OKAY removed again
+key Return
+wait 2
+
+# expect: "Reply to OKAY removed again." and the notice in its row.
+shot shown-before-settings
+
+run touch /tmp/agentic-reader-m13.1/pdftoppm
+key alt+e
+wait 1
+key p
+wait 2
+key Tab Tab Tab
+type claude-test-model
+key Return
+wait 4
+
+# expect: the grey "Settings changed, sidecar restarted" at the end of the messages. No
+# notice: the restart hid it, and the new sidecar found the tool.
+shot hidden-by-settings-restart
+
+run rm /tmp/agentic-reader-m13.1/pdftoppm
+click 1180 800
+type AUTH now
+key Return
+wait 2
+
+# expect: the banner "API key rejected" with "Open Settings" in place of the chip and the
+# input. No notice, although the sidecar reported the missing tool just before. The message
+# view ends with the red "API key rejected: invalid x-api-key", whole.
+shot hidden-by-key-banner
+
+key alt+e
+wait 1
+key p
+wait 2
+key Tab Tab Tab
+key Return
+wait 2
+
+# expect: Preferences closed with no change, so the banner is gone, the chip and the input
+# are back, and the notice is in its row. No new "Settings changed" line. The message view
+# still ends with the red "API key rejected: invalid x-api-key", whole.
+shot back-after-banner
+
+key ctrl+q
+wait 3

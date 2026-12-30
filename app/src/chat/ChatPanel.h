@@ -28,6 +28,7 @@ class wxHtmlLinkEvent;
 class wxHtmlWindow;
 class wxKeyEvent;
 class wxSizer;
+class wxStaticText;
 class wxTextCtrl;
 class wxTimerEvent;
 
@@ -48,6 +49,9 @@ class wxTimerEvent;
 // Each prompt carries the reader context of the context source: the open
 // PDF, its current page and the selection. The chip above the input shows it,
 // and its x leaves the selection out of the next prompt.
+//
+// While `pdftoppm` is missing, a notice above the chip says how to fix it. It
+// is not part of a chat.
 //
 // The owner forwards sidecar events to onSidecarMessage() and
 // onSidecarDown(). Everything runs on the UI thread.
@@ -94,6 +98,10 @@ public:
     void askAbout(const std::string& selection);
 
     void onSidecarMessage(const protocol::Outbound& msg);
+
+    // The notice shown while `pdftoppm` is missing: for this platform, or for
+    // a packaged app when `bundled` is set.
+    static wxString pdfToolsNotice(bool bundled);
 
     // The sidecar exited. Ends a running reply with a notice and Retry, and
     // reopens the selected chat in the restarted sidecar.
@@ -160,8 +168,11 @@ private:
     // incomplete reply, unless it is blank.
     void endReply(const std::string& trailerHtml);
     void updateButtons();
-    // Shows the banner or the chip and the input, and Retry when it applies.
+    // Shows the banner or the chip and the input, the pdftoppm notice, and
+    // Retry when it applies. A view at the bottom stays there.
     void updateControls();
+    // Wraps the pdftoppm notice to the pane's width.
+    void wrapNotice();
     // Shows the chip with the context source's label, or hides it with no PDF.
     void refreshChip();
     readercontext::Snapshot snapshot() const;
@@ -170,6 +181,7 @@ private:
     // the bottom or `toBottom` is set.
     void render(bool toBottom = false);
     bool atBottom() const;
+    void scrollToBottom();
 
     void onResult(const protocol::Result& result);
     void onError(const protocol::Error& error);
@@ -207,6 +219,7 @@ private:
     wxButton* m_delete = nullptr;
     wxButton* m_continue = nullptr;
     wxHtmlWindow* m_view = nullptr;
+    wxStaticText* m_notice = nullptr;
     ContextChip* m_chip = nullptr;
     wxTextCtrl* m_input = nullptr;
     wxButton* m_send = nullptr;
@@ -219,6 +232,11 @@ private:
     bool m_available = true;
     bool m_setupNeeded = false;
     bool m_keyRejected = false;
+    bool m_pdfToolsMissing = false;
+    bool m_pdfToolsBundled = false;
+    // What the notice was last wrapped for.
+    wxString m_noticeText;
+    int m_noticeWidth = 0;
     bool m_hasProject = false;
     bool m_saveErrorShown = false;
     std::function<readercontext::Snapshot()> m_contextSource;

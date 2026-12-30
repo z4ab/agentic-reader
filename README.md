@@ -64,6 +64,8 @@ The app looks for a `reader-sidecar` executable next to itself (on macOS in `Con
 READER_SIDECAR_CMD=$PWD/sidecar/.venv/bin/reader-sidecar ./build/app/agentic-reader [file.pdf]
 ```
 
+Claude needs `pdftoppm` from Poppler to read PDF pages. Viewing PDFs does not need it. Install it with `sudo apt install poppler-utils` on Debian and Ubuntu, or `brew install poppler` on macOS. The chat pane says so when it is missing.
+
 Open Edit > Preferences to set up Claude:
 
 - Anthropic API key. Stored in the system keyring (libsecret, Credential Manager or Keychain).

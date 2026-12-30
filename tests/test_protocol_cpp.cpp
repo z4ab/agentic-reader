@@ -12,19 +12,21 @@
 //       app to sidecar:  OpenProject, Prompt, NewChat, ResumeChat, Interrupt,
 //                        PermissionReply
 //       sidecar to app:  Ready, ChatStarted, TextDelta, ToolUse,
-//                        PermissionRequest, Result, Error, RateLimits (M12.1)
+//                        PermissionRequest, Result, Error, RateLimits (M12.1),
+//                        PdfTools (M13.1)
 //     plus Context for the `context` object of `prompt`. Structs are default
 //     constructible and carry no `type` member. The struct type is the type.
 //   - Members are the JSON fields in camelCase: path, chatId, text, context,
 //     sessionId, reqId, allow, version, name, input, tool, usage, costUsd,
-//     kind, message, seq, fiveHour, sevenDay. Context has file, page, pageCount, selection.
+//     kind, message, seq, fiveHour, sevenDay, available,
+//     bundled. Context has file, page, pageCount, selection.
 //   - Member types:
 //       string fields                    std::string
 //       "string or null"                 std::optional<std::string>
 //       seq                              std::optional<std::int64_t>
 //       Context::page, pageCount         std::optional<int>
 //       Prompt::context                  std::optional<Context>
-//       allow                            bool
+//       allow, available, bundled        bool
 //       costUsd                          double
 //       input, usage                     nlohmann::json (an object)
 //       RateLimits::fiveHour, sevenDay   std::optional<RateLimitWindow>
@@ -32,13 +34,13 @@
 //     both zero by default. When the window is not null, both fields are
 //     required and a wrong JSON type rejects the message, as for any other
 //     message. A missing or null window is std::nullopt. Both may be null.
-//   - RateLimits is the last alternative of Outbound. Its PROTOCOL.md example
-//     is kRateLimitsLine below, verbatim.
+//   - RateLimits and PdfTools are the last alternatives of Outbound. Their
+//     PROTOCOL.md examples are kRateLimitsLine and kPdfToolsLine below, verbatim.
 //   - using Inbound = std::variant<OpenProject, Prompt, NewChat, ResumeChat,
 //                                  Interrupt, PermissionReply>;
 //     using Outbound = std::variant<Ready, ChatStarted, TextDelta, ToolUse,
 //                                   PermissionRequest, Result, Error,
-//                                   RateLimits>;
+//                                   RateLimits, PdfTools>;
 //   - nlohmann::json toJson(const Inbound&) and
 //     nlohmann::json toJson(const Outbound&) write the object including
 //     "type".
@@ -106,13 +108,14 @@ const char* const kErrorLine =
     R"({"type":"error","chat_id":"6f1c2a52-3b8e-4d1a-9a57-0c2b9a1e4f10","kind":"busy","message":"chat is busy","seq":4})";
 const char* const kRateLimitsLine =
     R"({"type":"rate_limits","five_hour":{"utilization":0.36,"resets_at":1794010800},"seven_day":{"utilization":0.18,"resets_at":1794326400}})";
+const char* const kPdfToolsLine = R"({"type":"pdf_tools","available":false,"bundled":false})";
 
 const std::set<std::string> kInboundTypes = {
     "open_project", "prompt", "new_chat", "resume_chat", "interrupt", "permission_reply",
 };
 const std::set<std::string> kOutboundTypes = {
     "ready", "chat_started", "text_delta", "tool_use", "permission_request", "result", "error",
-    "rate_limits",
+    "rate_limits", "pdf_tools",
 };
 
 // Parses `line` as an app message. Fails the test case when fromJson fails.
@@ -437,6 +440,45 @@ TEST_CASE("rate_limits with a malformed window is rejected without throwing")
     }
 }
 
+TEST_CASE("pdf_tools example round-trips")
+{
+    const auto msg = parseOutbound(kPdfToolsLine);
+    REQUIRE(std::holds_alternative<protocol::PdfTools>(msg));
+    CHECK(std::string(protocol::typeName(msg)) == "pdf_tools");
+    CHECK(std::get<protocol::PdfTools>(msg).available == false);
+    CHECK(std::get<protocol::PdfTools>(msg).bundled == false);
+    checkOutboundRoundTrip(kPdfToolsLine);
+
+    const std::string found = R"({"type":"pdf_tools","available":true,"bundled":false})";
+    const auto there = parseOutbound(found);
+    REQUIRE(std::holds_alternative<protocol::PdfTools>(there));
+    CHECK(std::get<protocol::PdfTools>(there).available == true);
+    CHECK(std::get<protocol::PdfTools>(there).bundled == false);
+    checkOutboundRoundTrip(found);
+
+    const std::string broken = R"({"type":"pdf_tools","available":false,"bundled":true})";
+    const auto packaged = parseOutbound(broken);
+    REQUIRE(std::holds_alternative<protocol::PdfTools>(packaged));
+    CHECK(std::get<protocol::PdfTools>(packaged).available == false);
+    CHECK(std::get<protocol::PdfTools>(packaged).bundled == true);
+    checkOutboundRoundTrip(broken);
+}
+
+TEST_CASE("pdf_tools without two booleans is rejected without throwing")
+{
+    for (const char* key : {"available", "bundled"}) {
+        json msg = json::parse(kPdfToolsLine);
+        msg.erase(key);
+        CHECK(outboundFails(msg));
+        for (const char* value : {"null", "0", "1", R"("false")", "[]", "{}"}) {
+            msg[key] = json::parse(value);
+            CHECK(outboundFails(msg));
+        }
+    }
+    // An app message it is not.
+    CHECK(inboundFails(json::parse(kPdfToolsLine)));
+}
+
 TEST_CASE("every example line in PROTOCOL.md round-trips and every message is covered")
 {
     const auto lines = protocolExampleLines();
@@ -469,7 +511,7 @@ TEST_CASE("the example lines in this file match PROTOCOL.md")
     for (const char* literal : {kOpenProjectLine, kPromptLine, kNewChatLine, kResumeChatLine,
                                 kInterruptLine, kPermissionReplyLine, kReadyLine, kChatStartedLine,
                                 kTextDeltaLine, kToolUseLine, kPermissionRequestLine, kResultLine,
-                                kErrorLine, kRateLimitsLine}) {
+                                kErrorLine, kRateLimitsLine, kPdfToolsLine}) {
         const std::string line = literal;
         INFO("line: ", line);
         CHECK(doc.count(line) == 1);

@@ -91,3 +91,13 @@ def test_outbound_example_is_encoder_output(cls):
     fields = {key: value for key, value in json.loads(line).items() if key != "type"}
 
     assert encode(cls(**fields)) == line
+
+
+def test_pdf_tools_message():
+    """M13.1. It is about the machine, not a chat, so it has no chat_id."""
+    assert "pdf_tools" in {cls.type for cls in OUTBOUND}
+    from reader_sidecar.protocol import PdfTools
+
+    assert expected_fields(PdfTools) == [("available", "boolean"), ("bundled", "boolean")]
+    assert SECTIONS["pdf_tools"]["examples"] == ['{"type":"pdf_tools","available":false,"bundled":false}']
+    assert encode(PdfTools(available=True, bundled=True)) == '{"type":"pdf_tools","available":true,"bundled":true}'

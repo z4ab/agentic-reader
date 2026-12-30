@@ -10,9 +10,9 @@ from typing import Any, BinaryIO, Callable
 
 from claude_agent_sdk import ClaudeSDKClient
 
-from . import __version__
+from . import __version__, pdf_tools
 from .chats import ChatError, Chats, ClientFactory
-from .cli import add_tools_to_path, restore_library_path
+from .cli import add_tools_to_path, is_frozen, restore_library_path
 from .io import READER_THREAD, Writer, setup_streams, start_reader
 from .protocol import (
     ChatStarted,
@@ -20,6 +20,7 @@ from .protocol import (
     Interrupt,
     NewChat,
     OpenProject,
+    PdfTools,
     PermissionReply,
     Prompt,
     ProtocolError,
@@ -42,11 +43,15 @@ class Router:
     def __init__(self, writer: Writer, factory: ClientFactory = ClaudeSDKClient) -> None:
         self._writer = writer
         self._chats = Chats(writer, factory)
+        # What the app believes. It assumes the tool is there until told.
+        self._pdf_tools_available = True
 
     async def open_project(self, msg: OpenProject) -> None:
         await self._chats.open_project(msg.path)
+        await self._report_pdf_tools()
 
     async def prompt(self, msg: Prompt) -> None:
+        await self._report_pdf_tools()
         self._chats.prompt(msg.chat_id, msg.text, msg.context, msg.seq)
 
     async def new_chat(self, msg: NewChat) -> None:
@@ -62,6 +67,13 @@ class Router:
 
     async def permission_reply(self, msg: PermissionReply) -> None:
         self._chats.permission_reply(msg.req_id, msg.allow)
+
+    async def _report_pdf_tools(self) -> None:
+        """Tell the app when `pdftoppm` went missing or came back."""
+        available = pdf_tools.ensure_available()
+        if available != self._pdf_tools_available:
+            self._pdf_tools_available = available
+            await self._writer.send(PdfTools(available=available, bundled=is_frozen()))
 
     async def close(self) -> None:
         """Close all chats and their CLI processes.
