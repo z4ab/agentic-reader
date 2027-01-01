@@ -1,0 +1,20 @@
+# M14.2 acceptance, run 2 of 3: the chat loaded after a restart, with slides.pdf (8 slides,
+# Single Page, "Slide N" in large type). Run through tests/acceptance/m14.2.sh after run 1.
+wait 3
+run /tmp/agentic-reader-m14.2/gui links 8
+run /tmp/agentic-reader-m14.2/gui ref slide-3 3
+run /tmp/agentic-reader-m14.2/gui ref slide-5 5
+run /tmp/agentic-reader-m14.2/gui ref slide-1 1
+run /tmp/agentic-reader-m14.2/gui click 0 slide-3
+
+# The LINKS chat from its transcript, with the same 8 links as in run 1 and the user's text
+# without a link. "Slide 3", page entry "3 / 8".
+shot loaded-chat
+
+run /tmp/agentic-reader-m14.2/gui click 1 slide-5
+# Pages 999, 9, 520 and 521 are past the end of this PDF.
+run /tmp/agentic-reader-m14.2/gui dead 2 4 6 7
+run /tmp/agentic-reader-m14.2/gui web 3 https://e.org/p.12
+
+# Still "Slide 5", page entry "5 / 8".
+shot past-the-end

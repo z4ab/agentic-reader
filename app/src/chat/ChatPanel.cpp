@@ -3,6 +3,7 @@
 #include "PathText.h"
 #include "agent/SidecarClient.h"
 #include "chat/ChatList.h"
+#include "chat/Citations.h"
 #include "chat/ContextChip.h"
 #include "chat/Markdown.h"
 #include "chat/PermissionDialog.h"
@@ -69,6 +70,12 @@ std::string userHtml(const std::string& text)
     return "<p><table width=\"100%\" cellspacing=\"0\" cellpadding=\"6\" bgcolor=\""
            + palette().userBackground + "\"><tr><td>" + markdown::escapeText(text)
            + "</td></tr></table>";
+}
+
+// Assistant text, with its page citations as links.
+std::string replyHtml(const std::string& text)
+{
+    return citations::linkify(markdown::toHtml(text));
 }
 
 std::string greyHtml(const std::string& escaped)
@@ -197,7 +204,7 @@ std::string transcriptHtml(const std::vector<ChatMessage>& messages)
         if (message.role == "user") {
             html += userHtml(message.text);
         } else if (message.role == "assistant") {
-            html += markdown::toHtml(message.text);
+            html += replyHtml(message.text);
             if (message.incomplete)
                 html += greyHtml("Incomplete reply");
             if (message.costUsd)
@@ -522,6 +529,11 @@ void ChatPanel::setContextSource(std::function<readercontext::Snapshot(bool load
     refreshChip();
 }
 
+void ChatPanel::setCitationHandler(std::function<void(const citations::Target&)> handler)
+{
+    m_citationHandler = std::move(handler);
+}
+
 void ChatPanel::updateContext(bool selectionChanged)
 {
     if (selectionChanged)
@@ -764,7 +776,7 @@ void ChatPanel::onToolUse(const protocol::ToolUse& tool)
     if (!m_replyText.empty() && !m_replyText.ends_with("\n\n"))
         m_replyText += "\n\n";
     // The line goes where the call happened, between the text around it.
-    m_replyHtml += markdown::toHtml(m_reply) + toolHtml(tool);
+    m_replyHtml += replyHtml(m_reply) + toolHtml(tool);
     m_reply.clear();
     scheduleRender();
 }
@@ -925,7 +937,7 @@ void ChatPanel::focusInput()
 
 void ChatPanel::endReply(const std::string& trailerHtml)
 {
-    m_historyHtml += m_replyHtml + markdown::toHtml(m_reply) + trailerHtml;
+    m_historyHtml += m_replyHtml + replyHtml(m_reply) + trailerHtml;
     m_replyHtml.clear();
     m_reply.clear();
     const std::string unsaved = std::exchange(m_replyText, {});
@@ -1031,7 +1043,7 @@ void ChatPanel::render(bool toBottom)
 
     std::string html = "<html><body>" + m_historyHtml;
     if (m_running)
-        html += m_replyHtml + markdown::toHtml(m_reply);
+        html += m_replyHtml + replyHtml(m_reply);
     html += "</body></html>";
     html = addBreakPoints(html);
 
@@ -1194,8 +1206,12 @@ void ChatPanel::onChipClose(wxCommandEvent& /*event*/)
 void ChatPanel::onLink(wxHtmlLinkEvent& event)
 {
     const wxString href = event.GetLinkInfo().GetHref();
-    if (isWebLink(href))
+    if (const auto target = citations::parseHref(href.utf8_string())) {
+        if (m_citationHandler)
+            m_citationHandler(*target);
+    } else if (isWebLink(href)) {
         wxLaunchDefaultBrowser(href);
+    }
 }
 
 void ChatPanel::onRenderTimer(wxTimerEvent& /*event*/)

@@ -1,0 +1,119 @@
+# M14.2 acceptance, run 1 of 3: clicks on every kind of link. Run through
+# tests/acceptance/m14.2.sh. The checks of the `gui` lines are described in
+# tests/acceptance/m14.2-gui.py, the replies in tests/acceptance/m14.2-fake-sidecar.py.
+#
+# paper.pdf is long.pdf: page N says "Page N of 520" in large type at its top.
+# Interface choice where the spec is silent: links look as wxHtmlWindow draws them, blue
+# and underlined.
+wait 3
+
+# 110%, which neither layout picks itself, so a jump that changes the zoom shows.
+click 35 48
+key ctrl+a
+type 110
+key Return
+run /tmp/agentic-reader-m14.2/gui ref cont-3 3
+run /tmp/agentic-reader-m14.2/gui ref cont-5 5
+run /tmp/agentic-reader-m14.2/gui ref cont-9 9
+run /tmp/agentic-reader-m14.2/gui ref cont-520 520
+run /tmp/agentic-reader-m14.2/gui ref cont-1 1
+
+# A click while a reply streams, with the chat scrolled up.
+run /tmp/agentic-reader-m14.2/gui prompt SLOW reply
+run /tmp/agentic-reader-m14.2/gui top
+run /tmp/agentic-reader-m14.2/gui links 2
+run /tmp/agentic-reader-m14.2/gui hold 0 cont-3
+run /tmp/agentic-reader-m14.2/gui streaming
+
+# The reply is still running: Stop is enabled and Send greyed out. The chat shows its top:
+# "SLOW reply", then "Start with p. 3 and then p. 5 here." with both citations as links,
+# then "Old line 1." and so on. The PDF shows page 3 and the page entry "3".
+shot streaming-jumped
+
+run /tmp/agentic-reader-m14.2/gui click 1 cont-5
+run /tmp/agentic-reader-m14.2/gui pdf-keys cont-5
+run /tmp/agentic-reader-m14.2/gui streaming
+run /tmp/agentic-reader-m14.2/gui finish
+click 1180 400 5
+run xdotool click --repeat 150 --delay 5 5
+wait 1
+run /tmp/agentic-reader-m14.2/gui links 1
+run /tmp/agentic-reader-m14.2/gui click 0 cont-9
+
+# The reply is complete and the chat is at its bottom: "Line N." lines, "The end, p. 9."
+# with p. 9 as a link, and the grey cost line "$0.0010". The PDF shows page 9.
+shot streamed-reply-complete
+
+# Text around a tool call, and an error notice.
+key alt+n
+wait 1
+run /tmp/agentic-reader-m14.2/gui prompt TOOLS p. 2
+run /tmp/agentic-reader-m14.2/gui links 2
+
+# "TOOLS p. 2" in the grey box, plain. "Before the call, p. 4." with a link, the grey tool
+# line "Bash echo p. 5" without one, "After the call, p. 6." with a link, and the red
+# "Error: nothing on p. 7" without one.
+shot tool-line-and-notice
+
+# Links that must do nothing. The good link at the end proves that the clicks land.
+key alt+n
+wait 1
+run /tmp/agentic-reader-m14.2/gui prompt HOSTILE links
+run /tmp/agentic-reader-m14.2/gui links 23
+run /tmp/agentic-reader-m14.2/gui dead 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21
+run /tmp/agentic-reader-m14.2/gui ref cont-1 1
+run /tmp/agentic-reader-m14.2/gui click 22 cont-9
+
+# 22 links "target N" and "good page 9". The PDF shows page 9. No message.
+shot hostile-links
+
+# Every citation form. The user's own text is never linked.
+key alt+n
+wait 1
+run /tmp/agentic-reader-m14.2/gui prompt LINKS p. 2 [x](page:5) https://e.org/p.2
+run /tmp/agentic-reader-m14.2/gui links 8
+
+# The user's text stands as typed in the grey box, with no link in it. The reply's links:
+# "p. 3", "pp. 5-6", "p. 999", "https://e.org/p.12", "the method", "p. 8", "p. 520",
+# "p. 521". "p. 4" is plain monospace text.
+shot citations
+
+run /tmp/agentic-reader-m14.2/gui click 0 cont-3
+# Page 3 at its top, 110%, page entry "3".
+shot continuous-page-3
+run /tmp/agentic-reader-m14.2/gui pdf-keys cont-3
+# The same citation again, from the middle of page 3 or 4: back to the top of page 3.
+run /tmp/agentic-reader-m14.2/gui click 0 cont-3
+
+# The focus goes to the chat input first, so that a dead link that focuses the PDF shows.
+click 1180 800
+# p. 999 and p. 521 are past the end: nothing changes. The two shots are the same,
+# but for the scroll bar at the right edge of the PDF pane, which GTK fades out.
+shot before-page-999
+run /tmp/agentic-reader-m14.2/gui dead 2 7
+run /tmp/agentic-reader-m14.2/gui no-pdf-keys
+shot after-page-999
+
+run /tmp/agentic-reader-m14.2/gui click 1 cont-5
+run /tmp/agentic-reader-m14.2/gui click 4 cont-9
+run /tmp/agentic-reader-m14.2/gui click 6 cont-520
+run /tmp/agentic-reader-m14.2/gui web 3 https://e.org/p.12
+run /tmp/agentic-reader-m14.2/gui web 5 https://e.org/b
+
+# Page 520, the last one, after the clicks on both web links.
+shot last-page
+
+# The same in Single Page.
+key ctrl+shift+l
+wait 1
+run /tmp/agentic-reader-m14.2/gui ref single-3 3
+run /tmp/agentic-reader-m14.2/gui ref single-5 5
+run /tmp/agentic-reader-m14.2/gui ref single-1 1
+run /tmp/agentic-reader-m14.2/gui click 0 single-3
+# Page 3 alone, "Single Page" pressed in, page entry "3".
+shot single-page-3
+run /tmp/agentic-reader-m14.2/gui dead 2 7
+run /tmp/agentic-reader-m14.2/gui click 1 single-5
+run /tmp/agentic-reader-m14.2/gui pdf-keys single-5
+run /tmp/agentic-reader-m14.2/gui click 0 single-3
+run /tmp/agentic-reader-m14.2/gui saved 3
