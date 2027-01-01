@@ -17,6 +17,11 @@
 #include <string>
 #include <vector>
 
+namespace citations
+{
+struct Target;
+}
+
 class ChatList;
 class ContextChip;
 class PermissionDialog;
@@ -95,6 +100,9 @@ public:
     // source first loads the pages still missing, which can be slow. Without a
     // source prompts carry no context.
     void setContextSource(std::function<readercontext::Snapshot(bool loadSelection)> source);
+    // Called for a click on a page citation or another `page:` link in a reply.
+    // The reply is untrusted, so the page can be past the end of the open PDF.
+    void setCitationHandler(std::function<void(const citations::Target&)> handler);
     // The reader context changed (file, page or selection). A new selection
     // takes back the chip's x.
     void updateContext(bool selectionChanged = false);
@@ -255,6 +263,7 @@ private:
     bool m_folderUsable = true;
     bool m_saveErrorShown = false;
     std::function<readercontext::Snapshot(bool)> m_contextSource;
+    std::function<void(const citations::Target&)> m_citationHandler;
     readercontext::ChipState m_chipState;
 
     std::unique_ptr<ChatList> m_chats;

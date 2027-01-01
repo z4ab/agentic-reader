@@ -3,6 +3,7 @@
 #include "PathText.h"
 #include "agent/SidecarClient.h"
 #include "chat/ChatPanel.h"
+#include "chat/Citations.h"
 #include "chat/SetupBanner.h"
 #include "chat/UsageFormat.h"
 #include "pdf/FindBar.h"
@@ -778,6 +779,8 @@ void MainFrame::buildLayout()
     });
     m_chat = new ChatPanel(inner, *m_sidecar);
     m_chat->setContextSource([this](bool loadSelection) { return readerSnapshot(loadSelection); });
+    m_chat->setCitationHandler(
+        [this](const citations::Target& target) { openCitation(target.page); });
 
     // Resizing the window grows or shrinks only the center pane.
     outer->SetSashGravity(0.0);
@@ -1039,6 +1042,14 @@ void MainFrame::askAboutSelection()
     const std::optional<SelectionInfo> selection = m_pdfView->selection();
     if (selection && !selection->text.empty())
         m_chat->askAbout(selection->text);
+}
+
+void MainFrame::openCitation(int page)
+{
+    if (page < 1 || page > m_pdfView->pageCount())
+        return;
+    m_pdfView->goToPage(page - 1);
+    m_pdfView->SetFocus();
 }
 
 void MainFrame::onZoomEntered(wxCommandEvent& event)

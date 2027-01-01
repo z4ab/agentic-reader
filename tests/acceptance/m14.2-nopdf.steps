@@ -1,0 +1,9 @@
+# M14.2 acceptance, run 3 of 3: the loaded chat with no open PDF, because its file is gone.
+# Run through tests/acceptance/m14.2.sh after run 2.
+wait 3
+run /tmp/agentic-reader-m14.2/gui links 8
+run /tmp/agentic-reader-m14.2/gui dead 0 1 2 4 6
+run /tmp/agentic-reader-m14.2/gui web 3 https://e.org/p.12
+
+# The LINKS chat with its links, an empty PDF pane, an empty page entry and "/ 0". No message.
+shot no-pdf

@@ -128,6 +128,10 @@ private:
     // selection in the chat input. Does nothing without a selection.
     void askAboutSelection();
 
+    // Shows the cited page (1-based) at its top and focuses the PDF view. Does
+    // nothing without a document or past its last page.
+    void openCitation(int page);
+
     // F11 fullscreen: entering hides the project pane, the chat pane and the
     // toolbar, leaving restores them at the sash positions they had.
     void setFullscreen(bool on);
