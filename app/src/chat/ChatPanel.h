@@ -90,9 +90,11 @@ public:
     // banner, since the user has been to Settings.
     void setSetupNeeded(bool setupNeeded);
 
-    // Called at every send and chip update for what the reader shows. Without
-    // a source prompts carry no context.
-    void setContextSource(std::function<readercontext::Snapshot()> source);
+    // Called at every send and chip update for what the reader shows. Its
+    // argument is true when a prompt needs the whole selection at once, so the
+    // source first loads the pages still missing, which can be slow. Without a
+    // source prompts carry no context.
+    void setContextSource(std::function<readercontext::Snapshot(bool loadSelection)> source);
     // The reader context changed (file, page or selection). A new selection
     // takes back the chip's x.
     void updateContext(bool selectionChanged = false);
@@ -184,7 +186,7 @@ private:
     bool updateNotice();
     // Shows the chip with the context source's label, or hides it with no PDF.
     void refreshChip();
-    readercontext::Snapshot snapshot() const;
+    readercontext::Snapshot snapshot(bool loadSelection) const;
     void scheduleRender();
     // Rebuilds the view. Keeps the scroll position unless the view was at
     // the bottom or `toBottom` is set.
@@ -252,7 +254,7 @@ private:
     // The sidecar can work in the open project's folder.
     bool m_folderUsable = true;
     bool m_saveErrorShown = false;
-    std::function<readercontext::Snapshot()> m_contextSource;
+    std::function<readercontext::Snapshot(bool)> m_contextSource;
     readercontext::ChipState m_chipState;
 
     std::unique_ptr<ChatList> m_chats;

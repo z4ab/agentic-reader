@@ -4,6 +4,7 @@
 #include "pdf/PageLayout.h"
 #include "pdf/PdfEvents.h"
 #include "pdf/Selection.h"
+#include "pdf/SelectionLoader.h"
 #include "pdf/TextLayer.h"
 #include "pdf/ViewNav.h"
 
@@ -34,13 +35,14 @@ class wxThreadEvent;
 
 // One document in one of two layouts: Continuous (vertical scroll of every
 // page) or SinglePage (one shown page, centred). Sends EVT_PDF_PAGE_CHANGED,
-// EVT_PDF_ZOOM_CHANGED, EVT_PDF_LAYOUT_CHANGED, EVT_PDF_SELECTION_CHANGED and
-// EVT_PDF_FIND_CHANGED, and queues EVT_PDF_FILE_DROPPED when a file is dropped
-// on it.
+// EVT_PDF_ZOOM_CHANGED, EVT_PDF_LAYOUT_CHANGED, EVT_PDF_SELECTION_CHANGED,
+// EVT_PDF_SELECTION_LOADED and EVT_PDF_FIND_CHANGED, and queues
+// EVT_PDF_FILE_DROPPED when a file is dropped on it.
 //
 // Text selection: left drag selects, double-click selects a word, triple-click
 // a line, a click without a drag clears. Ctrl+C and the context menu "Copy" put
-// the selected text on the clipboard.
+// the selected text on the clipboard. The render thread loads the text of
+// selected pages that were never on screen.
 class PdfView : public wxScrolledCanvas
 {
 public:
@@ -79,21 +81,26 @@ public:
     ZoomMode zoomMode() const { return m_zoomMode; }
     // Empty with no document.
     const std::filesystem::path& filePath() const { return m_path; }
-    // Word boxes of the pages rendered so far. A page's boxes arrive with its
-    // first rendered image.
+    // Word boxes of the pages loaded so far. A page's boxes arrive with its first
+    // rendered image, or alone when a selection covers the page.
     const TextLayer& textLayer() const { return m_textLayer; }
 
     // The selected text and its 0-based page range, nullopt without a selection.
-    // Leaves out pages whose text is not loaded: see loadSelectionPages().
+    // Leaves out pages whose text is not loaded yet: EVT_PDF_SELECTION_LOADED
+    // tells when it holds all of them, loadSelectionPages() loads them at once.
     std::optional<SelectionInfo> selection() const;
     bool hasSelection() const { return m_selection.has_value(); }
-    // Loads the text of the selected pages not rendered yet (passed over in a
-    // long drag-scroll) from the document, so selection() holds all of it.
-    // Returns how many pages it loaded. Slow on dense pages.
+    // Loads the text of the selected pages still missing on this thread, without
+    // waiting for the render thread, so selection() holds all of it. Returns how
+    // many pages it loaded. Slow on dense pages. Sends EVT_PDF_SELECTION_LOADED
+    // when it loaded any.
     int loadSelectionPages();
     // Removes the selection (sends EVT_PDF_SELECTION_CHANGED if there was one).
     void clearSelection();
-    // Puts the selected text on the clipboard. Does nothing without a selection.
+    // Puts the selected text on the clipboard, once all of its pages are loaded.
+    // Until then the clipboard is unchanged, and the copy keeps its selection when
+    // the user makes another. A newer copy, another document or closing this one
+    // drops a waiting copy. Does nothing without a selection.
     void copySelection();
     // Called with the context menu before it shows, after its "Copy" item, so
     // callers can append items and bind their handlers on the menu.
@@ -179,6 +186,11 @@ private:
     // page whose text is not loaded.
     std::optional<TextPos> textPosAt(wxPoint client, bool nearest) const;
     void setSelection(std::optional<Selection> selection);
+    // Pages were added to m_textLayer: makes the waiting copy and sends
+    // EVT_PDF_SELECTION_LOADED when their last page is there.
+    void onTextLoaded();
+    void writeClipboard(const Selection& selection);
+    void refreshPage(int page);
     void paintSelection(wxGraphicsContext& gc, const std::vector<int>& visible);
     void paintMatches(wxGraphicsContext& gc, const std::vector<int>& visible);
     // Drops every match and the current one. Does not send EVT_PDF_FIND_CHANGED.
@@ -229,10 +241,10 @@ private:
     PageCache m_cache;
     TextLayer m_textLayer;
     // Results from an older generation are dropped. Their text is kept when the
-    // result is from this document (generation >= m_documentGeneration), since
-    // text does not depend on zoom.
+    // result is from this document (SelectionLoader::accepts()), since text does
+    // not depend on zoom.
     unsigned m_generation = 0;
-    unsigned m_documentGeneration = 0;
+    SelectionLoader m_loader;
     std::unique_ptr<RenderWorker> m_worker;
 
     // Find. Results of another generation are dropped.

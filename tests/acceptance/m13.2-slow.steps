@@ -1,0 +1,71 @@
+# M13.2 acceptance, session 2 of 2: a PDF whose pages take long to read, so a selection is
+# still loading for many seconds after the drag. Run through tests/acceptance/m13.2.sh.
+# slow1.pdf to slow5.pdf are the same 100 pages with the words of long.pdf's pages and no
+# drawing (m13.2-make-pdf.py). See m13.2.steps for the geometry and m13.2-gesture.py for
+# the gestures and checks. The whole text is 162891 characters.
+wait 4
+
+# Drag over all pages, Ctrl+C at once. The command returns while the pages load.
+run /tmp/agentic-reader-m13.2/gesture drag slow copy
+
+# expect: the bottom of page 100 with its 25 lines highlighted, page entry "100 / 100". The
+# pages are still loading, so the chip reads "slow1.pdf · p. 100 · N chars selected" with N
+# below 162891.
+shot still-loading
+
+run /tmp/agentic-reader-m13.2/gesture copied slow
+run /tmp/agentic-reader-m13.2/gesture responsive
+
+# expect: as before, and the chip now counts 162891 chars, with an x at its right end.
+shot loaded
+
+# The x on the chip while the pages load. Their arrival must not take it back.
+run /tmp/agentic-reader-m13.2/xdnd-drop 600 470 /tmp/agentic-reader-m13.2/proj/slow2.pdf
+wait 3
+run /tmp/agentic-reader-m13.2/gesture drag slow copy chip-x
+run /tmp/agentic-reader-m13.2/gesture copied slow
+
+# expect: page 100 is highlighted, but the chip reads "slow2.pdf · p. 100" without a count and
+# without an x, although all pages are loaded now.
+shot excluded-after-load
+
+click 1180 800
+type without selection
+key Return
+run /tmp/agentic-reader-m13.2/gesture prompt 1 none without_selection
+wait 2
+
+# expect: the reply reads "Fake reply to prompt 1, context: file slow2.pdf, page 100,
+# page_count 100, no selection.". The x covered that prompt only, so the chip reads
+# "slow2.pdf · p. 100 · 162891 chars selected" again.
+shot excluded-prompt-sent
+
+# A newer copy drops the waiting one.
+run /tmp/agentic-reader-m13.2/xdnd-drop 600 470 /tmp/agentic-reader-m13.2/proj/slow3.pdf
+wait 3
+run /tmp/agentic-reader-m13.2/gesture drag slow copy copy-word
+run /tmp/agentic-reader-m13.2/gesture keeps dog.
+
+# expect: only "dog." at the end of line 25 is highlighted, and the chip reads "slow3.pdf ·
+# p. 100 · 4 chars selected".
+shot newer-copy
+
+# Another document drops the waiting copy.
+run /tmp/agentic-reader-m13.2/xdnd-drop 600 470 /tmp/agentic-reader-m13.2/proj/slow4.pdf
+wait 3
+run /tmp/agentic-reader-m13.2/gesture drag slow copy drop:/tmp/agentic-reader-m13.2/proj/sample.pdf
+run /tmp/agentic-reader-m13.2/gesture keeps Page
+
+# expect: sample.pdf with "Page One", page entry "1 / 3". Nothing is highlighted, and the chip
+# reads "sample.pdf · p. 1".
+shot other-document
+
+# Closing the document drops it too. A folder without a PDF closes the open one.
+run /tmp/agentic-reader-m13.2/xdnd-drop 600 470 /tmp/agentic-reader-m13.2/proj/slow5.pdf
+wait 3
+run /tmp/agentic-reader-m13.2/gesture drag slow copy drop:/tmp/agentic-reader-m13.2/empty
+run /tmp/agentic-reader-m13.2/gesture keeps Page
+
+# expect: the PDF pane is empty grey, the page total is "/ 0", the project panel names "empty",
+# and there is no chip.
+shot document-closed

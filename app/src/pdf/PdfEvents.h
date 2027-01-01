@@ -22,6 +22,11 @@ wxDECLARE_EVENT(EVT_PDF_FILE_DROPPED, wxCommandEvent);
 // cleared. Read the new value from PdfView::selection().
 wxDECLARE_EVENT(EVT_PDF_SELECTION_CHANGED, wxCommandEvent);
 
+// Sent by PdfView when the last missing page of its selection was loaded, so
+// PdfView::selection() now holds all of the text. The selection itself is the
+// same. Not sent for a selection whose pages were all loaded when it was made.
+wxDECLARE_EVENT(EVT_PDF_SELECTION_LOADED, wxCommandEvent);
+
 // Sent by PdfView whenever its find state changes: a new or ended search, more
 // matches found, the search finished, or another current match. Read the new
 // state from PdfView::findQuery(), findCurrent(), findTotal() and findDone().

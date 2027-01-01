@@ -516,7 +516,7 @@ void ChatPanel::noteSaveError(const std::string& error)
     render(true);
 }
 
-void ChatPanel::setContextSource(std::function<readercontext::Snapshot()> source)
+void ChatPanel::setContextSource(std::function<readercontext::Snapshot(bool loadSelection)> source)
 {
     m_contextSource = std::move(source);
     refreshChip();
@@ -544,14 +544,14 @@ void ChatPanel::askAbout(const std::string& selection)
     m_input->ShowPosition(m_input->GetInsertionPoint());
 }
 
-readercontext::Snapshot ChatPanel::snapshot() const
+readercontext::Snapshot ChatPanel::snapshot(bool loadSelection) const
 {
-    return m_contextSource ? m_contextSource() : readercontext::Snapshot{};
+    return m_contextSource ? m_contextSource(loadSelection) : readercontext::Snapshot{};
 }
 
 void ChatPanel::refreshChip()
 {
-    const readercontext::Snapshot view = snapshot();
+    const readercontext::Snapshot view = snapshot(false);
     const std::string label = m_chipState.label(view);
     const bool removable = !m_chipState.selectionExcluded() && view.selection
                            && !view.selection->text.empty();
@@ -836,7 +836,8 @@ void ChatPanel::send()
     }
     m_input->Clear();
     // The x on the chip covers this prompt only.
-    std::optional<protocol::Context> context = m_chipState.takeForPrompt(snapshot());
+    const bool loadSelection = !m_chipState.selectionExcluded();
+    std::optional<protocol::Context> context = m_chipState.takeForPrompt(snapshot(loadSelection));
     refreshChip();
     startReply(value.utf8_string(), std::move(context));
 }

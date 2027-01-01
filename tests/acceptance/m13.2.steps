@@ -1,0 +1,77 @@
+# M13.2 acceptance, session 1 of 2: a selection over all 520 pages of tests/data/long.pdf.
+# Run through tests/acceptance/m13.2.sh. Each page has the heading "Page N of 520", 25
+# lines "Line i of page N. The quick brown fox jumps over the lazy dog." and a drawing of
+# blue lines below them.
+#
+# `run .../gesture ...` makes one whole drag and what follows it without a pause, and
+# checks the clipboard and the fake sidecar's log. See m13.2-gesture.py.
+#
+# Interface choices where the spec is silent (the implementer conforms or files a TEST
+# DISPUTE):
+#   - While pages load, the chip counts the characters of the loaded pages. It shows the
+#     full count once they are loaded.
+#   - The whole text of long.pdf is 858831 characters.
+#
+# Geometry at the default 1400x900 window, as in m5.3.steps: PDF pane x 225..980, y 67..877,
+# fit width (119%). With page 1 at the top its heading is at y 174. At the end of the
+# document line 25 of the last page is at y 491. The chat input is at (1180, 800), the chip
+# in the row above it, its x at (1380, 757).
+wait 4
+
+# expect: "Page 1 of 520" at the top of the PDF pane, page entry "1 / 520". The chip reads
+# "long1.pdf · p. 1". Nothing is highlighted.
+shot start
+
+# Drag over all pages, Ctrl+C at once.
+run /tmp/agentic-reader-m13.2/gesture drag long copy
+run /tmp/agentic-reader-m13.2/gesture copied long
+
+# expect: the bottom of page 520 with lines 1 to 25, all highlighted in translucent blue,
+# page entry "520 / 520". The chip reads "long1.pdf · p. 520 · 858831 chars selected" (the
+# end may be cut by the pane) with an x at its right end.
+shot all-selected
+
+key ctrl+g
+key ctrl+a
+type 260
+key Return
+wait 3
+
+# expect: page 260, which was never on screen before: "Page 260 of 520" and all its lines
+# are highlighted. Page entry "260 / 520", the chip still counts 858831 chars.
+shot middle-page-highlighted
+
+# The same, with a click on empty page space right after Ctrl+C.
+run /tmp/agentic-reader-m13.2/xdnd-drop 600 470 /tmp/agentic-reader-m13.2/proj/long2.pdf
+wait 3
+run /tmp/agentic-reader-m13.2/gesture drag long copy click-away
+run /tmp/agentic-reader-m13.2/gesture copied long
+
+# expect: the end of long2.pdf, page entry "520 / 520". Nothing is highlighted, and the chip
+# reads "long2.pdf · p. 520" without a count and without an x. The clipboard still got the
+# whole old selection (checked above).
+shot clicked-away
+
+# A prompt right after the drag.
+run /tmp/agentic-reader-m13.2/xdnd-drop 600 470 /tmp/agentic-reader-m13.2/proj/long3.pdf
+wait 3
+run /tmp/agentic-reader-m13.2/gesture drag long send:what_is_this
+run /tmp/agentic-reader-m13.2/gesture prompt 1 long what_is_this
+wait 2
+
+# expect: the chat shows "what is this" and "Fake reply to prompt 1, context: file long3.pdf,
+# page 520, page_count 520, selection of 858831 chars.". Page 520 is still highlighted and
+# the chip reads "long3.pdf · p. 520 · 858831 chars selected".
+shot prompt-sent
+
+# "Ask about selection" right after the drag.
+run /tmp/agentic-reader-m13.2/xdnd-drop 600 470 /tmp/agentic-reader-m13.2/proj/long4.pdf
+wait 3
+run /tmp/agentic-reader-m13.2/gesture drag long ask:and_this
+run /tmp/agentic-reader-m13.2/gesture prompt 2 long and_this
+wait 2
+
+# expect: the last message quotes the start of the selection ("Page 1 of 520", "Line 1 of
+# page 1. ...") and ends with "and this". The reply is "Fake reply to prompt 2, context: file
+# long4.pdf, page 520, page_count 520, selection of 858831 chars.".
+shot asked-about-selection

@@ -26,6 +26,7 @@ wxDEFINE_EVENT(EVT_PDF_ZOOM_CHANGED, wxCommandEvent);
 wxDEFINE_EVENT(EVT_PDF_LAYOUT_CHANGED, wxCommandEvent);
 wxDEFINE_EVENT(EVT_PDF_FILE_DROPPED, wxCommandEvent);
 wxDEFINE_EVENT(EVT_PDF_SELECTION_CHANGED, wxCommandEvent);
+wxDEFINE_EVENT(EVT_PDF_SELECTION_LOADED, wxCommandEvent);
 wxDEFINE_EVENT(EVT_PDF_FIND_CHANGED, wxCommandEvent);
 
 namespace {
@@ -143,6 +144,10 @@ PdfView::~PdfView()
 void PdfView::setDocument(std::unique_ptr<PdfDocument> doc, std::string password,
                           std::optional<LayoutMode> layout)
 {
+    // First, while the old document is still here: the old selection must not
+    // name pages of the new one.
+    endDrag();
+    setSelection(std::nullopt);
     m_doc = std::move(doc);
     m_path = m_doc->path();
     m_sizes.clear();
@@ -152,9 +157,8 @@ void PdfView::setDocument(std::unique_ptr<PdfDocument> doc, std::string password
     }
     m_currentPage = -1;
     m_shownPage = 0;
-    endDrag();
     ++m_generation;
-    m_documentGeneration = m_generation;
+    m_loader.reset(m_generation);
     endFind();
     m_searchWorker.reset();
     m_worker.reset();
@@ -172,7 +176,6 @@ void PdfView::setDocument(std::unique_ptr<PdfDocument> doc, std::string password
         m_zoom = fitZoom(m_zoomMode);
     relayout();
     scrollToOrigin(0, 0);
-    setSelection(std::nullopt);
     sendZoomChanged();
 }
 
@@ -188,8 +191,10 @@ int PdfView::loadSelectionPages()
     if (!m_selection || !m_doc)
         return 0;
     const int loaded = readercontext::loadSelectionPages(*m_selection, *m_doc, m_textLayer);
-    if (loaded > 0)
+    if (loaded > 0) {
         Refresh(); // the highlight covers the loaded pages' words too
+        onTextLoaded();
+    }
     return loaded;
 }
 
@@ -200,9 +205,13 @@ void PdfView::clearSelection()
 
 void PdfView::copySelection()
 {
-    if (!m_selection)
-        return;
-    const std::string text = m_selection->text(m_textLayer);
+    if (m_selection && m_loader.copy(*m_selection, m_textLayer))
+        writeClipboard(*m_selection);
+}
+
+void PdfView::writeClipboard(const Selection& selection)
+{
+    const std::string text = selection.text(m_textLayer);
     if (text.empty())
         return;
     wxClipboardLocker lock;
@@ -225,8 +234,22 @@ void PdfView::setSelection(std::optional<Selection> selection)
         return;
     m_selection = selection;
     Refresh();
+    std::vector<int> missing = m_loader.select(m_selection, m_textLayer);
+    if (!missing.empty() && m_worker)
+        m_worker->requestText(std::move(missing), m_loader.generation());
 
     wxCommandEvent event(EVT_PDF_SELECTION_CHANGED, GetId());
+    event.SetEventObject(this);
+    ProcessWindowEvent(event);
+}
+
+void PdfView::onTextLoaded()
+{
+    if (const std::optional<Selection> copy = m_loader.finishedCopy(m_textLayer))
+        writeClipboard(*copy);
+    if (!m_loader.finishedSelection(m_textLayer))
+        return;
+    wxCommandEvent event(EVT_PDF_SELECTION_LOADED, GetId());
     event.SetEventObject(this);
     ProcessWindowEvent(event);
 }
@@ -274,7 +297,7 @@ void PdfView::closeDocument()
     m_searchWorker.reset();
     // Results already queued from the old worker carry the old generation.
     ++m_generation;
-    m_documentGeneration = m_generation;
+    m_loader.reset(m_generation);
     m_worker.reset();
     m_doc.reset();
     m_path.clear();
@@ -956,11 +979,15 @@ void PdfView::onPageRendered(wxThreadEvent& event)
 {
     auto result = event.GetPayload<RenderResult>();
     // From a document shown before this one.
-    if (result.generation < m_documentGeneration)
+    if (!m_loader.accepts(result.generation))
         return;
     // Text does not depend on the render scale, so keep it even from a stale result.
-    if (result.textBoxes)
-        m_textLayer.setBoxes(result.page, std::move(*result.textBoxes));
+    if (result.textBoxes
+        && SelectionLoader::store(m_textLayer, result.page, std::move(*result.textBoxes))) {
+        if (m_selection && isPageVisible(result.page))
+            refreshPage(result.page); // its highlight can show now
+        onTextLoaded();
+    }
     if (result.generation != m_generation || !result.image.IsOk())
         return;
 
@@ -971,7 +998,12 @@ void PdfView::onPageRendered(wxThreadEvent& event)
         static_cast<std::size_t>(result.image.GetWidth()) * result.image.GetHeight() * 4;
     m_cache.put(result.page, result.scale, bmp, bytes);
 
-    const PageRect r = m_layout.pageRect(result.page);
+    refreshPage(result.page);
+}
+
+void PdfView::refreshPage(int page)
+{
+    const PageRect r = m_layout.pageRect(page);
     RefreshRect(wxRect(CalcScrolledPosition(wxPoint(r.x - 1, r.y - 1)), wxSize(r.w + 2, r.h + 2)));
 }
 
