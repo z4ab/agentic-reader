@@ -56,6 +56,26 @@ Copy-Item sidecar\dist\reader-sidecar\* build-windows\reader-sidecar -Recurse
 
 The installer lands in `build-windows\installer`. It installs for the current user and needs no admin rights. The `installer` job in `.github/workflows/build.yml` does the same and tests the result. It signs the app, the uninstaller and the installer if the repository has the secrets `WINDOWS_CERT_PFX` (the `.pfx` file in base64) and `WINDOWS_CERT_PASSWORD`.
 
+## App (macOS)
+
+Needs a Mac with Apple silicon. The app runs on macOS 13 and later. Delete a `build` folder from before the app was built for macOS 13, because its cache keeps an empty deployment target. After the CMake build:
+
+```
+(cd sidecar && .venv/bin/pip install -e '.[build]' && .venv/bin/python scripts/build_binary.py)
+packaging/macos/stage.sh
+ditto sidecar/dist/reader-sidecar "build-macos/Agentic Reader.app/Contents/Resources/reader-sidecar"
+packaging/macos/sign_and_notarize.sh "build-macos/Agentic Reader.app" build-macos/dmg/agentic-reader-0.1.0-macos-arm64.dmg
+```
+
+Open the `.dmg` and drag the app to Applications. Without a certificate the app is signed ad hoc, so macOS blocks it after a download until you allow it in System Settings > Privacy & Security.
+
+The `dmg` job in `.github/workflows/build.yml` does the same and tests the result. It signs and notarizes the app if the repository has these secrets, all five or none:
+
+- `MACOS_CERT_P12`: a "Developer ID Application" certificate with its key, the `.p12` file in base64
+- `MACOS_CERT_PASSWORD`: the password of that file
+- `MACOS_NOTARY_KEY`: an App Store Connect API key, the `.p8` file in base64
+- `MACOS_NOTARY_KEY_ID` and `MACOS_NOTARY_ISSUER`: its key ID and issuer ID
+
 ## Run
 
 The app looks for a `reader-sidecar` executable next to itself (on macOS in `Contents/Resources`), then in a `reader-sidecar` folder there. On Linux it looks in `../lib/agentic-reader/reader-sidecar/` instead of that folder. From a source build, point it at the venv instead:
@@ -63,6 +83,8 @@ The app looks for a `reader-sidecar` executable next to itself (on macOS in `Con
 ```
 READER_SIDECAR_CMD=$PWD/sidecar/.venv/bin/reader-sidecar ./build/app/agentic-reader [file.pdf]
 ```
+
+On macOS the program is `build/app/agentic-reader.app/Contents/MacOS/agentic-reader`.
 
 Claude needs `pdftoppm` from Poppler to read PDF pages. Viewing PDFs does not need it. Install it with `sudo apt install poppler-utils` on Debian and Ubuntu, or `brew install poppler` on macOS. The chat pane says so when it is missing.
 
@@ -124,5 +146,6 @@ The app also does not read or write links in `.reader/`.
 | `sidecar/` | Python sidecar. Protocol in `sidecar/PROTOCOL.md` |
 | `tests/` | doctest suites, test PDFs, acceptance steps |
 | `scripts/` | headless screenshot and clean-environment helpers |
-| `packaging/` | Flatpak manifest, desktop entry, icon, Windows installer script |
+| `packaging/` | Flatpak manifest, desktop entry, icon, Windows installer script, macOS signing script |
+| `triplets/` | vcpkg build settings for macOS |
 | `tasks/` | milestone task files and agent workflow docs |

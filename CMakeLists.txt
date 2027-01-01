@@ -7,6 +7,13 @@ if(NOT is_multi_config AND NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYP
     set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Debug, Release, RelWithDebInfo or MinSizeRel" FORCE)
 endif()
 
+# The oldest macOS that the bundled Claude CLI runs on. triplets/ builds the libraries for it too.
+# Before project(), which starts vcpkg and checks the compiler.
+if(CMAKE_HOST_APPLE)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET 13.0 CACHE STRING "Oldest macOS the app runs on")
+    set(VCPKG_OVERLAY_TRIPLETS "${CMAKE_CURRENT_SOURCE_DIR}/triplets" CACHE STRING "Triplets that replace vcpkg's own")
+endif()
+
 project(agentic-reader VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)

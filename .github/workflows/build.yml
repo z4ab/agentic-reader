@@ -108,6 +108,21 @@ jobs:
           path: build-windows
           if-no-files-found: error
 
+      - name: Collect the app and pdftoppm (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          ./packaging/macos/stage.sh
+          tar -czf app-macos.tar.gz -C build-macos "Agentic Reader.app"
+
+      # A tar file, because upload-artifact drops links and the executable bit.
+      - name: Upload the app (macOS)
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-macos
+          path: app-macos.tar.gz
+          if-no-files-found: error
+
       - name: Upload vcpkg logs
         if: failure()
         uses: actions/upload-artifact@v7
@@ -272,4 +287,75 @@ jobs:
           path: |
             build-windows/installer
             ${{ runner.temp }}/m83-*/*.log
+          if-no-files-found: ignore
+
+  dmg:
+    needs: [cpp, sidecar-binary]
+    runs-on: macos-latest
+    env:
+      # Secrets cannot be used in `if:`. This is only "true" or "false". One secret is enough for
+      # "true", so that the script names the missing ones.
+      HAS_MACOS_CERT: >-
+        ${{ secrets.MACOS_CERT_P12 != '' || secrets.MACOS_CERT_PASSWORD != '' || secrets.MACOS_NOTARY_KEY != ''
+        || secrets.MACOS_NOTARY_KEY_ID != '' || secrets.MACOS_NOTARY_ISSUER != '' }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Download the app
+        uses: actions/download-artifact@v8
+        with:
+          name: app-macos
+          path: app-download
+      - name: Download the sidecar
+        uses: actions/download-artifact@v8
+        with:
+          name: reader-sidecar-macos-latest
+          path: sidecar-download
+      # The sidecar's archive holds reader-sidecar/, where the app already has tools/.
+      - name: Put the sidecar into the app
+        run: |
+          mkdir build-macos
+          tar -xzf app-download/app-macos.tar.gz -C build-macos
+          tar -xzf sidecar-download/reader-sidecar-macos-latest.tar.gz -C "build-macos/Agentic Reader.app/Contents/Resources"
+          version=$(sed -n 's/^project(agentic-reader VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Sign ad hoc and build the .dmg
+        run: ./packaging/macos/sign_and_notarize.sh "build-macos/Agentic Reader.app" "build-macos/dmg/agentic-reader-$APP_VERSION-macos-arm64.dmg"
+      - name: Sign with the certificate, build the .dmg again and notarize it
+        if: env.HAS_MACOS_CERT == 'true'
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
+        run: ./packaging/macos/sign_and_notarize.sh "build-macos/Agentic Reader.app" "build-macos/dmg/agentic-reader-$APP_VERSION-macos-arm64.dmg"
+      - name: Test the .dmg
+        timeout-minutes: 10
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: python tests/acceptance/m8.4.py "build-macos/dmg/agentic-reader-$APP_VERSION-macos-arm64.dmg" --signed "$HAS_MACOS_CERT"
+      - name: Upload the picture of the window
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: dmg-window
+          path: ${{ runner.temp }}/m84-window.png
+          if-no-files-found: ignore
+      - name: Upload the .dmg
+        uses: actions/upload-artifact@v7
+        with:
+          name: dmg-macos
+          path: build-macos/dmg/agentic-reader-*-macos-arm64.dmg
+          if-no-files-found: error
+      - name: Upload the failed .dmg and its logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: dmg-FAILED-do-not-use
+          path: |
+            build-macos/dmg
+            ${{ runner.temp }}/m84-*/*.log
           if-no-files-found: ignore

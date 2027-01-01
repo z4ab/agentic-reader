@@ -5,8 +5,9 @@
 
 #include <algorithm>
 #include <cctype>
-#include <charconv>
 #include <cmath>
+#include <iomanip>
+#include <locale>
 #include <sstream>
 #include <stdexcept>
 #include <system_error>
@@ -105,14 +106,11 @@ std::string formatZoom(const SavedZoom& zoom)
         break;
     }
     // Rounded to a millionth, so steps like 1.0 + 3 * 0.1 are written "1.3".
-    // std::to_chars ignores the locale.
-    const double scale = std::round(zoom.scale * 1e6) / 1e6;
-    char buf[64];
-    const auto [end, ec] = std::to_chars(buf, buf + sizeof(buf), scale);
-    if (ec != std::errc()) {
-        return {};
-    }
-    return std::string(buf, end);
+    // A stream, because macOS 13 has no std::to_chars or from_chars for double.
+    std::ostringstream out;
+    out.imbue(std::locale::classic());
+    out << std::setprecision(15) << std::round(zoom.scale * 1e6) / 1e6;
+    return out.str();
 }
 
 SavedZoom parseZoom(const std::string& text)
@@ -124,9 +122,10 @@ SavedZoom parseZoom(const std::string& text)
         return {ZoomKind::FitPage, 0.0};
     }
     double scale = 0.0;
-    const char* end = text.data() + text.size();
-    const auto [ptr, ec] = std::from_chars(text.data(), end, scale);
-    if (text.empty() || ec != std::errc() || ptr != end || !std::isfinite(scale)
+    std::istringstream in(text);
+    in.imbue(std::locale::classic());
+    in >> std::noskipws >> scale;
+    if (in.fail() || in.peek() != std::istringstream::traits_type::eof() || !std::isfinite(scale)
         || scale <= 0.0) {
         return {};
     }

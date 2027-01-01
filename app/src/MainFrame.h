@@ -7,8 +7,11 @@
 #include <wx/string.h>
 #include <wx/timer.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
+#include <utility>
 
 class ChatPanel;
 struct FileState;
@@ -43,6 +46,8 @@ public:
     // cancelled password prompt ends the attempt silently. Used by File >
     // Open, File > Recent, drag and drop, the project panel and the command
     // line. A PDF outside the open project switches projects (projectFolderFor()).
+    // Opening the open file again keeps the page, and the selection too unless
+    // the file has changed.
     void openFile(const wxString& path);
 
     // Reopens the last project and its open file. Called once at start, after
@@ -83,8 +88,8 @@ private:
     // The open file's page and zoom as kept in project.json.
     FileState currentFileState() const;
     // Shows the just opened file at the page and zoom saved in the open
-    // project. A file with no saved state keeps page 1 and the view's zoom.
-    void restoreFileState();
+    // project, else at `shown`. With neither it keeps page 1 and the view's zoom.
+    void restoreFileState(const std::optional<FileState>& shown);
     // Writes .reader/project.json, with a message box on failure. Further
     // failures are silent until a save works, because each page change saves.
     void saveProject();
@@ -171,6 +176,9 @@ private:
     // The open project's .reader/ state. Null for an unsaved project, which
     // keeps nothing on disk.
     std::unique_ptr<Project> m_project;
+    // Time and size of the open file when it was opened. Empty when they are not
+    // known, and after the project changed.
+    std::optional<std::pair<std::filesystem::file_time_type, std::uintmax_t>> m_openStamp;
     // The last save of m_project failed and its box was shown.
     bool m_saveFailed = false;
     // Debounces saving the reading position (schedulePositionSave()).

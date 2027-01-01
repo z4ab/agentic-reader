@@ -502,8 +502,10 @@ def test_only_the_signing_step_gets_the_secret(workflow, job):
         for value in (other.get("env") or {}).values():
             assert not SECRET.search(str(value)) or re.search(r"!=\s*''\s*\}\}\s*$", str(value)), value
         for step in other["steps"]:
+            # test_macos_app.py checks the macOS signing step, which has its own secrets (M8.4).
+            own = r"secrets\.MACOS_\w+" if "sign_and_notarize.sh" in step.get("run", "") else r"(?!)"
             if step is not signing:
-                assert not list(filter(SECRET.search, strings(step))), step.get("name")
+                assert not [v for v in strings(step) if SECRET.search(re.sub(own, "", v))], step.get("name")
 
 
 def test_signing_never_prints_the_secret(job):
