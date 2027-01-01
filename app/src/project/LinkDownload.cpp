@@ -1,5 +1,6 @@
 #include "project/LinkDownload.h"
 
+#include "PathText.h"
 #include "project/SafeFile.h"
 
 #include <algorithm>
@@ -67,11 +68,6 @@ std::string trimmed(const std::string& text)
     return first < last ? std::string(first, last) : std::string();
 }
 
-fs::path pathFromUtf8(const std::string& text)
-{
-    return fs::path(std::u8string(text.begin(), text.end()));
-}
-
 // The first kSniffBytes of the file. Empty when it cannot be read.
 std::string fileStart(const fs::path& file)
 {
@@ -133,9 +129,12 @@ FileNameCheck checkFileName(const std::string& typed, const fs::path& folder)
     if (!hasExtension)
         name += kPdfExtension;
 
+    const std::optional<fs::path> path = pathtext::fromUtf8(name);
+    if (!path)
+        return {{}, "The file name is not valid text."};
     // symlink_status, so a dangling link counts as taken too.
     std::error_code ec;
-    if (fs::exists(fs::symlink_status(folder / pathFromUtf8(name), ec)))
+    if (fs::exists(fs::symlink_status(folder / *path, ec)))
         return {{}, "\"" + name + "\" already exists in this folder. Choose another name."};
     return {name, {}};
 }

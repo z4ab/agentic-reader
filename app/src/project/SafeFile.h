@@ -39,7 +39,7 @@ enum class Kind
 // What is at `path` itself. A link is not followed.
 Kind kindOf(const std::filesystem::path& path);
 
-// True for a relative path (UTF-8) without "..".
+// True for a relative path without "..". False for text that is not UTF-8.
 bool isPlainRelative(const std::string& rel);
 
 // Follows every link in `rel`, a path below `root`, and sets `real` to where it

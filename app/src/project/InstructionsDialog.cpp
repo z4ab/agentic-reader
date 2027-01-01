@@ -1,5 +1,6 @@
 #include "project/InstructionsDialog.h"
 
+#include "PathText.h"
 #include "project/Instructions.h"
 
 #include <wx/accel.h>
@@ -18,20 +19,12 @@ namespace
 constexpr int kBorder = 10;
 constexpr int kNoteWrapWidth = 640;
 const wxSize kTextSize(680, 420);
-
-wxString folderName(const std::filesystem::path& root)
-{
-#ifdef _WIN32
-    return wxString(root.filename().wstring());
-#else
-    return wxString::FromUTF8(root.filename().string());
-#endif
-}
 } // namespace
 
 InstructionsDialog::InstructionsDialog(wxWindow* parent, const std::filesystem::path& root,
                                        const wxString& text)
-    : wxDialog(parent, wxID_ANY, wxString::Format("Instructions for \"%s\"", folderName(root)),
+    : wxDialog(parent, wxID_ANY,
+               wxString::Format("Instructions for \"%s\"", pathtext::toLabel(root.filename())),
                wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
       m_root(root)
 {

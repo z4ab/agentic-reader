@@ -78,6 +78,12 @@ public:
     // Returns false when no sidecar is found or after shutdown().
     bool restart();
 
+    // An `open_project` was sent and closeProject() did not follow.
+    bool hasOpenProject() const { return m_lastOpenProject.has_value(); }
+    // Ends every chat and reply of the last `open_project`. The protocol has
+    // no message for it, so this is restart() without a project to re-send.
+    bool closeProject();
+
     bool isReady() const { return m_state == State::Ready; }
 
     // Builds the sidecar's environment from the app's own at every spawn.

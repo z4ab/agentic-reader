@@ -20,7 +20,8 @@ class wxTreeCtrl;
 class wxTreeEvent;
 
 // Queued by ProjectPanel when a PDF row is activated (double click or
-// Return). GetString() is the PDF's absolute path.
+// Return). GetString() is the PDF's absolute path
+// (pathtext::toWx()).
 wxDECLARE_EVENT(EVT_PROJECT_FILE_ACTIVATED, wxCommandEvent);
 // Queued by ProjectPanel when "Save as project" is pressed.
 wxDECLARE_EVENT(EVT_PROJECT_SAVE_REQUESTED, wxCommandEvent);
@@ -45,7 +46,7 @@ public:
     // The open project gained (or lost) its .reader/ folder.
     void setSaved(bool saved);
     // Selects the PDF row with this path relative to the root, if shown.
-    void selectFile(const std::string& rel);
+    void selectFile(const std::filesystem::path& rel);
 
     const std::filesystem::path& root() const { return m_root; }
 
@@ -56,12 +57,12 @@ private:
     // stay collapsed. New folders show expanded.
     void refresh();
     // Adds the relative paths of the collapsed folder rows under `parent`.
-    void collectCollapsed(const wxTreeItemId& parent, std::set<std::string>& out) const;
+    void collectCollapsed(const wxTreeItemId& parent, std::set<std::filesystem::path>& out) const;
     void watchFolders();
     void addRows(const wxTreeItemId& parent, const std::vector<ProjectTreeNode>& nodes,
-                 const std::set<std::string>& collapsed);
+                 const std::set<std::filesystem::path>& collapsed);
     // The row of `rel` under `parent`, or an invalid id.
-    wxTreeItemId findRow(const wxTreeItemId& parent, const std::string& rel) const;
+    wxTreeItemId findRow(const wxTreeItemId& parent, const std::filesystem::path& rel) const;
 
     void onActivated(wxTreeEvent& event);
     void onSelChanged(wxTreeEvent& event);
@@ -79,5 +80,5 @@ private:
     std::filesystem::path m_root;
     bool m_saved = false;
     // The selected PDF, kept across refreshes.
-    std::string m_selected;
+    std::filesystem::path m_selected;
 };

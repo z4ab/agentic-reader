@@ -1,5 +1,6 @@
 #include "MainFrame.h"
 
+#include "PathText.h"
 #include "agent/SidecarClient.h"
 #include "chat/ChatPanel.h"
 #include "chat/SetupBanner.h"
@@ -84,23 +85,10 @@ const char* const kLastProjectKey = "/Session/LastProject";
 constexpr int kPositionSaveDelayMs = 1000;
 constexpr int kUsageRefreshMs = 60 * 1000;
 
-wxString toWx(const fs::path& path)
-{
-#ifdef _WIN32
-    return wxString(path.wstring());
-#else
-    return wxString::FromUTF8(path.string());
-#endif
-}
-
 // Absolute and lexically normal, without a trailing separator.
 fs::path normalPath(const wxString& path)
 {
-#ifdef _WIN32
-    fs::path p(path.ToStdWstring());
-#else
-    fs::path p(path.utf8_string());
-#endif
+    fs::path p = pathtext::fromWx(path);
     std::error_code ec;
     p = fs::absolute(p, ec).lexically_normal();
     if (p.has_relative_path() && !p.has_filename())
@@ -114,14 +102,21 @@ bool isSavedProject(const fs::path& root)
     return fs::is_directory(root / ".reader", ec);
 }
 
-// `path` relative to `root` with '/' separators, or empty when it is not
-// below `root`.
-std::string relativeTo(const fs::path& path, const fs::path& root)
+// `path` relative to `root`, or empty when it is not below `root`.
+fs::path relativeTo(const fs::path& path, const fs::path& root)
 {
     const fs::path rel = path.lexically_relative(root);
     if (rel.empty() || rel == "." || *rel.begin() == "..")
         return {};
-    return rel.generic_string();
+    return rel;
+}
+
+// The name of the PDF `path` in the project at `root`. Empty when it is not
+// below `root`, or when nothing is kept for it (Project).
+std::string projectName(const fs::path& path, const fs::path& root)
+{
+    const fs::path rel = relativeTo(path, root);
+    return pathtext::isText(rel) ? pathtext::toGenericUtf8(rel) : std::string();
 }
 } // namespace
 
@@ -162,7 +157,7 @@ void MainFrame::openFile(const wxString& path)
     wxFileName file(path);
     file.MakeAbsolute();
     const wxString fullPath = file.GetFullPath();
-    const wxString name = file.GetFullName();
+    const wxString name = pathtext::toLabel(pathtext::fromWx(file.GetFullName()));
 
     auto askPassword = [this, &name](bool wrongPassword) -> std::optional<std::string> {
         wxString prompt = wxString::Format("\"%s\" is protected. Enter its password:", name);
@@ -173,7 +168,7 @@ void MainFrame::openFile(const wxString& path)
             return std::nullopt;
         return dialog.GetValue().utf8_string();
     };
-    OpenPdfResult result = openPdf(fullPath.utf8_string(), askPassword);
+    OpenPdfResult result = openPdf(pathtext::fromWx(fullPath), askPassword);
     if (result.cancelled)
         return;
     if (!result.doc) {
@@ -194,7 +189,7 @@ void MainFrame::openFile(const wxString& path)
         saveProjectState();
 
     // The layout saved for this file, applied before the first layout.
-    const std::string rel = relativeTo(pdf, m_projectRoot);
+    const std::string rel = projectName(pdf, m_projectRoot);
     std::optional<LayoutMode> layout;
     if (m_project && m_project->files().count(rel) != 0)
         layout = m_project->files().at(rel).layout;
@@ -202,8 +197,11 @@ void MainFrame::openFile(const wxString& path)
     m_findBar->dismiss();
     m_pdfView->setDocument(std::move(result.doc), std::move(result.password), layout);
     restoreFileState();
-    m_fileHistory->AddFileToHistory(fullPath);
-    saveFileHistory();
+    // The menu could not show the other names as the rest of the app does.
+    if (pathtext::isText(pdf)) {
+        m_fileHistory->AddFileToHistory(fullPath);
+        saveFileHistory();
+    }
     showOpenedFile();
     m_projectPanel->selectFile(relativeTo(pdf, m_projectRoot));
     saveProjectState();
@@ -241,10 +239,10 @@ void MainFrame::openProjectFolder(const fs::path& root, bool save)
     }
     enterProject(root, save);
     if (m_project && !m_project->openFile().empty()) {
-        const fs::path file = root / fs::path(m_project->openFile());
+        const fs::path file = root / *pathtext::fromUtf8(m_project->openFile());
         std::error_code ec;
         if (fs::is_regular_file(file, ec))
-            openFile(toWx(file));
+            openFile(pathtext::toWx(file));
     }
     // With no open_file, or one that failed to open, the PDF of the project
     // left behind must not stay on screen.
@@ -267,7 +265,8 @@ void MainFrame::enterProject(const fs::path& root, bool save)
         if (!m_project) {
             wxMessageBox(wxString::Format("Cannot open \"%s\" as a project: %s.\n\n"
                                           "It is open as an unsaved project.",
-                                          toWx(root.filename()), wxString::FromUTF8(error)),
+                                          pathtext::toLabel(root.filename()),
+                                          wxString::FromUTF8(error)),
                          "Cannot Open Project", wxOK | wxICON_WARNING, this);
         } else if (!m_project->warnings().empty()) {
             wxString text;
@@ -280,12 +279,20 @@ void MainFrame::enterProject(const fs::path& root, bool save)
     m_projectPanel->setProject(root, m_project != nullptr);
     // The chat pane shows the project's chats. An unsaved project's chats
     // stay in memory only.
-    m_chat->openProject(toWx(root).utf8_string(), m_project.get());
+    m_chat->openProject(root, m_project.get());
+    // The sidecar is not told of a folder it cannot use. Without a restart it
+    // would keep the last project's chats open and its reply running.
+    if (!pathtext::isText(root) && m_sidecar->hasOpenProject()) {
+        if (m_sidecar->closeProject())
+            m_chat->onSidecarRestarted({});
+        else
+            showSidecarMissing();
+    }
     if (m_project)
         addRecentProject();
 
     wxConfigBase* config = wxConfigBase::Get();
-    config->Write(kLastProjectKey, toWx(root));
+    config->Write(kLastProjectKey, pathtext::toWx(root));
     config->Flush();
 }
 
@@ -294,7 +301,7 @@ void MainFrame::saveProjectState()
     m_positionTimer.Stop();
     if (!m_project)
         return;
-    const std::string rel = relativeTo(m_pdfView->filePath(), m_projectRoot);
+    const std::string rel = projectName(m_pdfView->filePath(), m_projectRoot);
     if (rel.empty())
         return;
     bool changed = rel != m_project->openFile();
@@ -330,7 +337,7 @@ void MainFrame::restoreFileState()
 {
     if (!m_project)
         return;
-    const std::string rel = relativeTo(m_pdfView->filePath(), m_projectRoot);
+    const std::string rel = projectName(m_pdfView->filePath(), m_projectRoot);
     if (rel.empty())
         return;
     const FileState state = m_project->fileStateFor(rel, m_pdfView->pageCount());
@@ -362,7 +369,8 @@ void MainFrame::saveProject()
     m_saveFailed = failed;
     if (showBox)
         wxMessageBox(wxString::Format("Cannot save the project \"%s\": %s.",
-                                      toWx(m_projectRoot.filename()), wxString::FromUTF8(error)),
+                                      pathtext::toLabel(m_projectRoot.filename()),
+                                      wxString::FromUTF8(error)),
                      "Cannot Save Project", wxOK | wxICON_ERROR, this);
 }
 
@@ -374,7 +382,8 @@ void MainFrame::saveAsProject()
     m_project = Project::open(m_projectRoot, error);
     if (!m_project) {
         wxMessageBox(wxString::Format("Cannot save \"%s\" as a project: %s.",
-                                      toWx(m_projectRoot.filename()), wxString::FromUTF8(error)),
+                                      pathtext::toLabel(m_projectRoot.filename()),
+                                      wxString::FromUTF8(error)),
                      "Cannot Save Project", wxOK | wxICON_ERROR, this);
         return;
     }
@@ -382,7 +391,7 @@ void MainFrame::saveAsProject()
     m_chat->attachProject(m_project.get());
     m_projectPanel->setSaved(true);
     addRecentProject();
-    const std::string rel = relativeTo(m_pdfView->filePath(), m_projectRoot);
+    const std::string rel = projectName(m_pdfView->filePath(), m_projectRoot);
     m_project->setOpenFile(rel);
     if (!rel.empty())
         m_project->setFileState(rel, currentFileState());
@@ -391,13 +400,15 @@ void MainFrame::saveAsProject()
 
 void MainFrame::addRecentProject()
 {
-    m_projectHistory->AddFileToHistory(toWx(m_projectRoot));
+    if (!pathtext::isText(m_projectRoot))
+        return;
+    m_projectHistory->AddFileToHistory(pathtext::toWx(m_projectRoot));
     saveProjectHistory();
 }
 
 void MainFrame::showOpenedFile()
 {
-    SetStatusText(wxString::FromUTF8(m_pdfView->filePath().filename().string()), kFileField);
+    SetStatusText(pathtext::toLabel(m_pdfView->filePath().filename()), kFileField);
     m_pageTotal->SetLabel(wxString::Format("/ %d", m_pdfView->pageCount()));
     // The total's width changed.
     GetToolBar()->Realize();
@@ -412,7 +423,7 @@ void MainFrame::closeFile()
 {
     m_findBar->dismiss();
     m_pdfView->closeDocument();
-    m_projectPanel->selectFile(std::string());
+    m_projectPanel->selectFile({});
     m_chat->updateContext();
     SetStatusText("Ready", kFileField);
     m_pageTotal->SetLabel("/ 0");
@@ -779,7 +790,7 @@ void MainFrame::onOpen(wxCommandEvent& /*event*/)
 {
     wxString dir;
     if (!m_pdfView->filePath().empty())
-        dir = wxString::FromUTF8(m_pdfView->filePath().parent_path().string());
+        dir = pathtext::toWx(m_pdfView->filePath().parent_path());
     wxFileDialog dialog(this, "Open PDF", dir, wxString(), "PDF files (*.pdf)|*.pdf",
                         wxFD_OPEN | wxFD_FILE_MUST_EXIST);
     if (dialog.ShowModal() == wxID_OK)
@@ -802,7 +813,7 @@ void MainFrame::onRecent(wxCommandEvent& event)
 
 void MainFrame::onOpenProject(wxCommandEvent& /*event*/)
 {
-    wxDirDialog dialog(this, "Open Project", toWx(m_projectRoot),
+    wxDirDialog dialog(this, "Open Project", pathtext::toWx(m_projectRoot),
                        wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
     if (dialog.ShowModal() == wxID_OK)
         openProjectFolder(normalPath(dialog.GetPath()), true);
@@ -812,7 +823,7 @@ void MainFrame::onOpenLink(wxCommandEvent& /*event*/)
 {
     DownloadDialog dialog(this, m_projectRoot);
     if (dialog.ShowModal() == wxID_OK)
-        openFile(toWx(dialog.savedPath()));
+        openFile(pathtext::toWx(dialog.savedPath()));
 }
 
 void MainFrame::onRecentProject(wxCommandEvent& event)
@@ -868,7 +879,7 @@ void MainFrame::onInstructions(wxCommandEvent& /*event*/)
     // Saving text that did not convert would lose the file's content.
     if (value.empty() && !text.empty()) {
         wxMessageBox(wxString::Format("Could not read the instructions: %s is not UTF-8 text.",
-                                      toWx(instructionsPath(m_projectRoot))),
+                                      pathtext::toLabel(instructionsPath(m_projectRoot))),
                      "Cannot Open Instructions", wxOK | wxICON_ERROR, this);
         return;
     }

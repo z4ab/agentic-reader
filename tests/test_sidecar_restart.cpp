@@ -183,6 +183,32 @@ TEST_CASE_FIXTURE(Fixture, "restart before start starts the sidecar, after shutd
     CHECK(readLinesOf(dir / "log") == std::vector<std::string>{"start unset", "exit"});
 }
 
+// M1.4: a folder that the sidecar cannot be given.
+TEST_CASE_FIXTURE(Fixture, "closeProject restarts the sidecar and does not re-send the project")
+{
+    Sink sink;
+    SidecarClient client(&sink);
+    REQUIRE(client.start());
+    REQUIRE(runUntil([&] { return sink.ready == 1; }, 10s));
+    CHECK_FALSE(client.hasOpenProject());
+    client.send(protocol::OpenProject{"/a", std::nullopt});
+    CHECK(client.hasOpenProject());
+
+    REQUIRE(client.closeProject());
+    CHECK_FALSE(client.hasOpenProject());
+    // The next project waits for the new sidecar and is sent once.
+    client.send(protocol::OpenProject{"/b", std::nullopt});
+    REQUIRE(runUntil([&] { return sink.ready == 2; }, 10s));
+    REQUIRE(runUntil([&] { return readLinesOf(dir / "received").size() >= 2; }, 10s));
+    client.shutdown();
+
+    const std::vector<std::string> received = readLinesOf(dir / "received");
+    REQUIRE(received.size() == 2);
+    CHECK(received[0].find("/a") != std::string::npos);
+    CHECK(received[1].find("/b") != std::string::npos);
+    CHECK(sink.down == 0);
+}
+
 TEST_CASE("Settings::sidecarEnv applies the settings and disables claude.ai connectors")
 {
     wxStringInputStream empty(wxString{});

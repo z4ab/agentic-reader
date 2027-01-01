@@ -1,8 +1,13 @@
 #include "pdf/PdfLinks.h"
 
+#include "PathText.h"
+#include "pdf/PdfBytes.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <new>
+#include <optional>
 #include <string_view>
 #include <system_error>
 #include <unordered_map>
@@ -17,6 +22,7 @@
 #include <Link.h>
 #include <PDFDoc.h>
 #include <Page.h>
+#include <Stream.h>
 #include <UTF.h>
 #include <UnicodeMapFuncs.h>
 #include <goo/GooString.h>
@@ -378,25 +384,44 @@ struct PdfLinks::Impl
     {
     }
 
+    Impl(std::vector<char> data, const std::string& password)
+        : bytes(std::move(data)),
+          doc(std::make_unique<MemStream>(bytes.data(), 0, bytes.size(), Object::null()),
+              GooString(password), GooString(password))
+    {
+    }
+
     // Keeps poppler's globalParams alive, so it must outlive `doc`. Without a callback
     // poppler writes its errors to stderr, as it does for PdfDocument.
     GlobalParamsIniter globals{nullptr};
+    // The file, when `doc` was opened from its bytes.
+    std::vector<char> bytes;
     PDFDoc doc;
     ActionReader actions{doc};
 };
 
 std::unique_ptr<PdfLinks> PdfLinks::open(const std::filesystem::path& path,
                                          const std::string& password)
-{
+try {
     std::error_code ec;
     if (!std::filesystem::is_regular_file(path, ec)) {
         return nullptr;
     }
-    auto impl = std::make_unique<Impl>(path.string(), password);
+    std::unique_ptr<Impl> impl;
+    if (pathtext::isText(path)) {
+        impl = std::make_unique<Impl>(pathtext::toUtf8(path), password);
+    } else {
+        std::optional<std::vector<char>> bytes = readPdfBytes(path);
+        if (!bytes)
+            return nullptr;
+        impl = std::make_unique<Impl>(std::move(*bytes), password);
+    }
     if (!impl->doc.isOk()) {
         return nullptr;
     }
     return std::unique_ptr<PdfLinks>(new PdfLinks(std::move(impl)));
+} catch (const std::bad_alloc&) {
+    return nullptr;
 }
 
 PdfLinks::PdfLinks(std::unique_ptr<Impl> impl)

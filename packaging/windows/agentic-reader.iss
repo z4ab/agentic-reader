@@ -33,7 +33,8 @@ DefaultDirName={autopf}\Agentic Reader
 DisableProgramGroupPage=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-MinVersion=10.0.17763
+; Windows 10 version 1903, the first with activeCodePage (app/windows/agentic-reader.manifest).
+MinVersion=10.0.18362
 AppMutex={#RunningMutex}
 ChangesAssociations=yes
 WizardStyle=modern

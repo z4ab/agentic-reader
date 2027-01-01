@@ -1,5 +1,8 @@
 #include "pdf/PdfDocument.h"
 
+#include "PathText.h"
+#include "pdf/PdfBytes.h"
+
 #include <poppler-document.h>
 #include <poppler-global.h>
 #include <poppler-image.h>
@@ -9,6 +12,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <new>
+#include <optional>
 #include <system_error>
 #include <utility>
 
@@ -39,15 +44,25 @@ wxRealPoint cropSize(const poppler::page& p)
 std::unique_ptr<PdfDocument> PdfDocument::open(const std::filesystem::path& path,
                                                const std::string& password,
                                                std::string& error)
-{
+try {
     std::error_code ec;
     if (!std::filesystem::is_regular_file(path, ec)) {
         error = "file not found";
         return nullptr;
     }
 
-    std::unique_ptr<poppler::document> doc(
-        poppler::document::load_from_file(path.string(), password, password));
+    std::unique_ptr<poppler::document> doc;
+    if (pathtext::isText(path)) {
+        doc.reset(poppler::document::load_from_file(pathtext::toUtf8(path), password, password));
+    } else {
+        std::optional<poppler::byte_array> bytes = readPdfBytes(path);
+        if (!bytes) {
+            error = "the file name is not valid text, and such a file can have at most 256 MB. "
+                    "Rename the file to open it";
+            return nullptr;
+        }
+        doc.reset(poppler::document::load_from_data(&*bytes, password, password));
+    }
     if (!doc) {
         error = "not a PDF";
         return nullptr;
@@ -60,6 +75,10 @@ std::unique_ptr<PdfDocument> PdfDocument::open(const std::filesystem::path& path
     }
 
     return std::unique_ptr<PdfDocument>(new PdfDocument(path, std::move(doc)));
+} catch (const std::bad_alloc&) {
+    // The workers open the document on their own thread, where it would end the app.
+    error = "not enough memory";
+    return nullptr;
 }
 
 PdfDocument::PdfDocument(std::filesystem::path path, std::unique_ptr<poppler::document> doc)

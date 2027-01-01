@@ -1,5 +1,6 @@
 #include "project/Instructions.h"
 
+#include "PathText.h"
 #include "project/SafeFile.h"
 
 #include <system_error>
@@ -43,7 +44,7 @@ bool saveInstructions(const fs::path& root, const std::string& text, std::string
     error.clear();
     std::error_code ec;
     if (!fs::is_directory(root, ec)) {
-        error = "cannot write instructions: " + root.string() + " is not a folder";
+        error = "cannot write instructions: " + pathtext::toUtf8(root) + " is not a folder";
         return false;
     }
     // A linked CLAUDE.md stays a link: the new text replaces its target.

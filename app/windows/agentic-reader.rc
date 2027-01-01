@@ -1,0 +1,4 @@
+// The icons, cursors and bitmaps of wxWidgets. The manifest is a source of the target instead
+// (agentic-reader.manifest), so that the linker embeds one.
+#define wxUSE_NO_MANIFEST 1
+#include "wx/msw/wx.rc"

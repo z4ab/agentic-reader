@@ -8,6 +8,7 @@
 #include <wx/timer.h>
 
 #include <deque>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
@@ -51,7 +52,8 @@ class wxTimerEvent;
 // and its x leaves the selection out of the next prompt.
 //
 // While `pdftoppm` is missing, a notice above the chip says how to fix it. It
-// is not part of a chat.
+// is not part of a chat. The same place says when prompts cannot name the open
+// PDF.
 //
 // The owner forwards sidecar events to onSidecarMessage() and
 // onSidecarDown(). Everything runs on the UI thread.
@@ -67,7 +69,9 @@ public:
     // the most recently updated one, or a new chat when there is none.
     // `project` must stay valid until closeProject() or the next
     // openProject().
-    void openProject(const std::string& path, Project* project);
+    // The sidecar gets the path as text. When `path` is not valid text it is
+    // not told of the project, and the pane says why Send is off.
+    void openProject(const std::filesystem::path& path, Project* project);
 
     // The open project is about to be closed. Ends a running reply and drops
     // the chat list.
@@ -113,6 +117,7 @@ public:
 
     // The owner restarted the sidecar. Shows `notice`, makes the pane
     // available again and reopens the selected chat in the new sidecar.
+    // An empty `notice` shows nothing.
     void onSidecarRestarted(const wxString& notice);
 
     // Creates a chat and selects it. Does nothing while a reply runs.
@@ -171,8 +176,12 @@ private:
     // Shows the banner or the chip and the input, the pdftoppm notice, and
     // Retry when it applies. A view at the bottom stays there.
     void updateControls();
-    // Wraps the pdftoppm notice to the pane's width.
+    // Wraps the notice to the pane's width.
     void wrapNotice();
+    wxString noticeText() const;
+    // Shows, hides or replaces the notice. Returns whether it changed, which
+    // needs a Layout().
+    bool updateNotice();
     // Shows the chip with the context source's label, or hides it with no PDF.
     void refreshChip();
     readercontext::Snapshot snapshot() const;
@@ -234,10 +243,14 @@ private:
     bool m_keyRejected = false;
     bool m_pdfToolsMissing = false;
     bool m_pdfToolsBundled = false;
+    // A PDF is open whose path the sidecar cannot be given.
+    bool m_fileNotNamed = false;
     // What the notice was last wrapped for.
     wxString m_noticeText;
     int m_noticeWidth = 0;
     bool m_hasProject = false;
+    // The sidecar can work in the open project's folder.
+    bool m_folderUsable = true;
     bool m_saveErrorShown = false;
     std::function<readercontext::Snapshot()> m_contextSource;
     readercontext::ChipState m_chipState;

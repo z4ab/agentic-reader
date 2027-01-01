@@ -29,8 +29,13 @@ struct Snapshot
 // The prompt's context for `view`, std::nullopt when no PDF is open. The file
 // is absolute with forward slashes, the page 1-based, and the selection whole
 // (the sidecar cuts it), left out when `includeSelection` is false or there is
-// no selected text. Unknown page or page count fields are left out.
+// no selected text. Unknown page or page count fields are left out, and so is
+// a file whose path is not valid text.
 std::optional<protocol::Context> build(const Snapshot& view, bool includeSelection);
+
+// Whether build() names the file and page of `view`. False for a PDF whose path
+// is not valid text.
+bool namesFile(const Snapshot& view);
 
 // The chip text: "attention.pdf · p. 12 · 214 chars selected", without the
 // parts that are unknown or excluded. "" when no PDF is open. Counts code
