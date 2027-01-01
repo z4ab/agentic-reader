@@ -72,6 +72,7 @@ macOS 13
 """
 
 import base64
+import importlib.util
 import json
 import os
 import plistlib
@@ -793,6 +794,63 @@ def clean_after(run: Run):
 
 def test_secrets_are_not_printed_or_left_behind(script):
     clean_after(ok(script(**VALUES)))
+
+
+# The check of loaded libraries in m8.4.py, which needs no Mac
+
+
+LOG_DATA = "/Library/Preferences/Logging/.plist-cache.bBc4qqe3"
+EVENT_DATA = "/private/var/db/analyticsd/events.allowlist"
+GONE, DENIED = FileNotFoundError(2, "No such file"), PermissionError(13, "Permission denied")
+
+
+@pytest.mark.parametrize(
+    ("path", "content", "foreign"),
+    [
+        # What lsof listed on the first real Mac.
+        (LOG_DATA, GONE, False),
+        (EVENT_DATA, DENIED, False),
+        ("/System/Volumes/Data" + EVENT_DATA, DENIED, False),
+        ("/usr/lib/dyld", DENIED, False),
+        ("/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e", DENIED, False),
+        ("/private/var/db/timezone/icutz.dat", False, False),
+        # A library stays one at these places too.
+        (LOG_DATA, True, True),
+        (EVENT_DATA, True, True),
+        # Their neighbours are not excused.
+        (LOG_DATA + "/libx.dylib", GONE, True),
+        (LOG_DATA + ".dylib", GONE, True),
+        ("/Library/Preferences/Logging/libx.dylib", DENIED, True),
+        ("/private/var/db/analyticsd/libx.dylib", DENIED, True),
+        (EVENT_DATA + ".dylib", DENIED, True),
+        ("/Users/runner" + EVENT_DATA, DENIED, True),
+        *[
+            (path, content, True)
+            for path in (
+                "/opt/homebrew/lib/libpng16.16.dylib",
+                "/usr/local/lib/libz.1.dylib",
+                "/Users/runner/work/agentic-reader/build/vcpkg_installed/arm64-osx/lib/libx.dylib",
+                "/System/Volumes/Data/opt/homebrew/lib/libpng16.16.dylib",
+                "/Library/Frameworks/Python.framework/Versions/3.13/Python",
+            )
+            for content in (True, GONE, DENIED)
+        ],
+    ],
+)
+def test_only_foreign_libraries_fail_the_check(monkeypatch, path, content, foreign):
+    """`content` is whether the file is a Mach-O file, or the error of reading it."""
+    spec = importlib.util.spec_from_file_location("m84", ROOT / "tests" / "acceptance" / "m8.4.py")
+    m84 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m84)
+
+    def is_macho(_):
+        if isinstance(content, OSError):
+            raise content
+        return content
+
+    monkeypatch.setattr(m84, "is_macho", is_macho)
+    found = m84.foreign_libraries(["/usr/lib/dyld", path], Path("/tmp/Apps/Agentic Reader.app"))
+    assert len(found) == foreign, found
 
 
 # The workflow

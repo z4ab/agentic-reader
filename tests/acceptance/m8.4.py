@@ -73,6 +73,9 @@ PAGE = 1  # the second page of the sample
 LIBRARY_RIGHT = "com.apple.security.cs.disable-library-validation"
 CLI = f"{SIDECAR}/_internal/claude_agent_sdk/_bundled/claude"
 SYSTEM = ("/usr/lib/", "/System/")
+# Data of macOS that it maps into every app and does not let this script read: the settings of
+# its log, whose file is already deleted, and the list of events that it counts.
+SYSTEM_DATA = re.compile(r"/Library/Preferences/Logging/\.plist-cache\.\w+|/private/var/db/analyticsd/events\.allowlist")
 TOOLS = {
     "codesign": "/usr/bin/codesign",
     "ditto": "/usr/bin/ditto",
@@ -591,16 +594,22 @@ def app_pids(mac, app):
 
 
 def foreign_libraries(files, app):
-    """Mapped Mach-O files that are neither in the app nor part of macOS."""
+    """Mapped Mach-O files that are neither in the app nor part of macOS.
+
+    A file that cannot be read counts as one, except for SYSTEM_DATA.
+    """
     foreign = []
     for path in files:
+        # The same file has two paths. The long one only looks like a part of macOS.
+        path = re.sub(r"^/System/Volumes/Data(?=/)", "", path)
         if path.startswith((*SYSTEM, "/Library/Apple/")) or inside(path, app):
             continue
         try:
             if is_macho(path):
                 foreign.append(path)
         except OSError as error:
-            foreign.append(f"{path} ({error})")
+            if not SYSTEM_DATA.fullmatch(path):
+                foreign.append(f"{path} ({error})")
     return foreign
 
 
