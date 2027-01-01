@@ -30,6 +30,7 @@ class Context:
     page: int | None = None
     page_count: int | None = None
     selection: str | None = None
+    image_label: str | None = None
 
 
 # Inbound: app to sidecar.
@@ -48,6 +49,8 @@ class Prompt:
     chat_id: str
     text: str
     context: Context | None = None
+    # Decoded as it came, whatever its type. Chats.prompt checks it.
+    image: str | None = None
     seq: int | None = None
 
 

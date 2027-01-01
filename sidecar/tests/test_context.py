@@ -34,7 +34,10 @@ the plan. These tests fix the parts it leaves open:
    may sit inside or outside the closing quote. 8,000 chars or fewer pass
    unchanged.
 
-8. A prompt's query is `build_prefix(context, root) + text`, where root is
+8. `image: <image_label>` is the last line of the block (M15.1). The label is
+   printed as given and does not depend on the other fields.
+
+9. A prompt's query is `build_prefix(context, root) + text`, where root is
    the open project. With no context the query is the text unchanged.
 """
 
@@ -135,6 +138,41 @@ def test_page_is_printed_as_given():
 def test_multiline_selection_is_kept():
     selection = "first line\nsecond line"
     assert build_prefix(Context(selection=selection)) == block(f'selection: "{selection}"')
+
+
+# The image label (M15.1)
+
+LABEL = "page 3 of slides.pdf"
+
+
+@pytest.mark.parametrize(
+    ("fields", "lines"),
+    [
+        (
+            {"file": FILE, "page": 12, "page_count": 15, "selection": SELECTION},
+            ["file: papers/attention.pdf (page 12 of 15)", f'selection: "{SELECTION}"'],
+        ),
+        ({"file": FILE, "page": 12, "page_count": 15}, ["file: papers/attention.pdf (page 12 of 15)"]),
+        ({"selection": SELECTION}, [f'selection: "{SELECTION}"']),
+        ({"page": 12, "page_count": 15}, []),
+        ({}, []),
+    ],
+    ids=["file_and_selection", "file", "selection", "page_without_file", "alone"],
+)
+def test_image_label_is_the_last_line(fields: dict[str, Any], lines: list[str]):
+    assert build_prefix(Context(**fields, image_label=LABEL)) == block(*lines, f"image: {LABEL}")
+
+
+@pytest.mark.parametrize("label", [None, ""], ids=["none", "empty"])
+def test_a_missing_image_label_drops_its_line(label: str | None):
+    full = Context(file=FILE, page=12, page_count=15, selection=SELECTION, image_label=label)
+    assert build_prefix(full) == FULL
+    assert build_prefix(Context(image_label=label)) == ""
+
+
+def test_image_label_follows_a_truncated_selection(tmp_path: Path):
+    prefix = build_prefix(Context(selection="a" * 9000, image_label=LABEL), root=tmp_path)
+    assert prefix.endswith(f'"\nimage: {LABEL}\n</reader_context>\n')
 
 
 # Truncation

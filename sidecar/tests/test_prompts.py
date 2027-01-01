@@ -9,6 +9,10 @@ rules may follow it.
 
 The prompt is sent with every request, so it has a length limit. It was 837
 characters before M18.2.
+
+M15.1 adds the image. That an image can be enough, so that the page is not read
+too, is the tester's proposal: without it the rule "read only the current page
+first" asks for a page that is already in the message. The limit stays.
 """
 
 import re
@@ -39,6 +43,14 @@ RULES = {
     ],
     "selection alone when it is enough": [
         r"\bselection\b|\bselected text\b",
+        r"\banswer\b",
+        r"\benough\b|\bsuffic|\balone\b|\bwithout reading\b",
+    ],
+    "a message can hold an image": [r"\bimage\b", r"\b(may|can|sometimes)\b", r"\bpage\b", r"\bpart\b"],
+    "the image line names it": [r"\bimage\b", r"\bline\b", r"\b(names?|says?|tells?|describes?|states?)\b"],
+    "the user asks about the image": [r"\bimage\b", r"\bask(s|ed|ing)?\b|\bquestion\b", r"\babout\b"],
+    "image alone when it is enough": [
+        r"\bimage\b",
         r"\banswer\b",
         r"\benough\b|\bsuffic|\balone\b|\bwithout reading\b",
     ],

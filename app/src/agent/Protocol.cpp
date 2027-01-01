@@ -189,7 +189,8 @@ bool readOptContext(const json& obj, std::optional<Context>& out, std::string& e
     Context ctx;
     if (!readOptString(*v, "file", ctx.file, error) || !readOptInt(*v, "page", ctx.page, error)
         || !readOptInt(*v, "page_count", ctx.pageCount, error)
-        || !readOptString(*v, "selection", ctx.selection, error))
+        || !readOptString(*v, "selection", ctx.selection, error)
+        || !readOptString(*v, "image_label", ctx.imageLabel, error))
         return false;
     out = std::move(ctx);
     return true;
@@ -205,7 +206,8 @@ bool read(const json& j, OpenProject& m, std::string& e)
 bool read(const json& j, Prompt& m, std::string& e)
 {
     return readString(j, "chat_id", m.chatId, e) && readString(j, "text", m.text, e)
-        && readOptContext(j, m.context, e) && readSeq(j, m.seq, e);
+        && readOptContext(j, m.context, e) && readOptString(j, "image", m.image, e)
+        && readSeq(j, m.seq, e);
 }
 
 bool read(const json& j, NewChat& m, std::string& e)
@@ -311,8 +313,10 @@ void write(json& j, const Prompt& m)
         putIfSet(ctx, "page", m.context->page);
         putIfSet(ctx, "page_count", m.context->pageCount);
         putIfSet(ctx, "selection", m.context->selection);
+        putIfSet(ctx, "image_label", m.context->imageLabel);
         j["context"] = std::move(ctx);
     }
+    putIfSet(j, "image", m.image);
     putIfSet(j, "seq", m.seq);
 }
 

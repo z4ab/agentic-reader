@@ -23,7 +23,7 @@ must follow these conventions.
 4. Messages are built with keyword arguments. Field names equal the wire keys.
    A field marked `?` is optional and defaults to None. Others are required.
      open_project        path, seq?
-     prompt              chat_id, text, context?, seq?
+     prompt              chat_id, text, context?, image?, seq?
      new_chat            chat_id, seq?
      resume_chat         chat_id, session_id, seq?
      interrupt           chat_id, seq?
@@ -40,9 +40,11 @@ must follow these conventions.
    permission_request carries chat_id (M4.4).
 
 5. `Context` is a dataclass without a `type` field. Its fields are file, page,
-   page_count and selection, each optional with default None. decode turns
+   page_count, selection and image_label (M15.1), each optional with default
+   None. decode turns
    the wire `context` object into a Context. A missing or null `context`
-   decodes to None.
+   decodes to None. `image` keeps its JSON value whatever its type, because a
+   bad image is an error of the chat, not of the line (M15.1).
 
 6. decode: a missing or null optional field decodes to None. It raises
    ProtocolError for invalid JSON, JSON that is not an object, a missing
@@ -88,7 +90,9 @@ FULL_CONTEXT = {
     "page": 12,
     "page_count": 15,
     "selection": "Scaled dot-product attention",
+    "image_label": "page 12 of attention.pdf",
 }
+IMAGE = "iVBORw0KGgo="
 
 # (wire object without seq, expected decoded message with seq None)
 INBOUND = [
@@ -102,11 +106,13 @@ INBOUND = [
             "chat_id": CHAT,
             "text": "Explain this.\nBriefly.",
             "context": FULL_CONTEXT,
+            "image": IMAGE,
         },
         Prompt(
             chat_id=CHAT,
             text="Explain this.\nBriefly.",
             context=Context(**FULL_CONTEXT),
+            image=IMAGE,
         ),
     ),
     (
@@ -268,6 +274,29 @@ def test_decode_partial_context():
     assert msg.context == Context(file="a.pdf", page=2)
     assert msg.context.page_count is None
     assert msg.context.selection is None
+    assert msg.context.image_label is None
+
+
+def test_image_fields_have_their_place():
+    assert [f.name for f in dataclasses.fields(Prompt)] == ["type", "chat_id", "text", "context", "image", "seq"]
+    assert [f.name for f in dataclasses.fields(Context)] == ["file", "page", "page_count", "selection", "image_label"]
+
+
+@pytest.mark.parametrize("extra", [{}, {"image": None}], ids=["missing", "null"])
+def test_decode_prompt_without_image(extra):
+    msg = decode(json.dumps({"type": "prompt", "chat_id": CHAT, "text": "hi", **extra}))
+
+    assert msg == Prompt(chat_id=CHAT, text="hi")
+    assert msg.image is None
+
+
+@pytest.mark.parametrize("image", ["", "no base64!", "a\nb", False, 0, 7, [], {"data": IMAGE}], ids=repr)
+def test_decode_keeps_a_bad_image(image):
+    """A ProtocolError would have no chat_id, and the app would wait for the reply forever."""
+    msg = decode(json.dumps({"type": "prompt", "chat_id": CHAT, "text": "hi", "image": image, "seq": 7}))
+
+    assert msg.image == image and type(msg.image) is type(image)
+    assert msg.seq == 7
 
 
 @pytest.mark.parametrize("extra", [{}, {"context": None}], ids=["missing", "null"])

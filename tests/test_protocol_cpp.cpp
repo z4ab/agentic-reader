@@ -19,7 +19,10 @@
 //   - Members are the JSON fields in camelCase: path, chatId, text, context,
 //     sessionId, reqId, allow, version, name, input, tool, usage, costUsd,
 //     kind, message, seq, fiveHour, sevenDay, available,
-//     bundled. Context has file, page, pageCount, selection.
+//     bundled. Context has file, page, pageCount, selection, imageLabel.
+//     Context::imageLabel and Prompt::image (M15.1) are the last members, so
+//     the positional initialisers elsewhere stay valid. fromJson checks only
+//     that they are strings. The sidecar checks what the image holds.
 //   - Member types:
 //       string fields                    std::string
 //       "string or null"                 std::optional<std::string>
@@ -83,7 +86,7 @@ const char* const kReqId = "9e8d7c6b-5a49-4382-a1b0-c9d8e7f6a5b4";
 const char* const kOpenProjectLine =
     R"({"type":"open_project","path":"/home/u/MyProject","seq":1})";
 const char* const kPromptLine =
-    R"({"type":"prompt","chat_id":"6f1c2a52-3b8e-4d1a-9a57-0c2b9a1e4f10","text":"Explain this paragraph.","context":{"file":"papers/attention.pdf","page":12,"page_count":15,"selection":"Scaled dot-product attention"},"seq":4})";
+    R"({"type":"prompt","chat_id":"6f1c2a52-3b8e-4d1a-9a57-0c2b9a1e4f10","text":"Explain this paragraph.","context":{"file":"papers/attention.pdf","page":12,"page_count":15,"selection":"Scaled dot-product attention","image_label":"page 12 of attention.pdf"},"image":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR42mP4DwABAQEAHLCMmQAAAABJRU5ErkJggg==","seq":4})";
 const char* const kNewChatLine =
     R"({"type":"new_chat","chat_id":"6f1c2a52-3b8e-4d1a-9a57-0c2b9a1e4f10","seq":2})";
 const char* const kResumeChatLine =
@@ -219,6 +222,8 @@ TEST_CASE("prompt example round-trips with its context object")
     CHECK(m.context->page == std::optional<int>(12));
     CHECK(m.context->pageCount == std::optional<int>(15));
     CHECK(m.context->selection == std::optional<std::string>("Scaled dot-product attention"));
+    CHECK(m.context->imageLabel == std::optional<std::string>("page 12 of attention.pdf"));
+    CHECK(m.image == std::optional<std::string>(json::parse(kPromptLine).at("image").get<std::string>()));
     REQUIRE(m.seq.has_value());
     CHECK(*m.seq == 4);
     checkInboundRoundTrip(kPromptLine);
@@ -531,6 +536,7 @@ TEST_CASE("inbound toJson omits optional fields that are not set")
     const json bareJson = protocol::toJson(protocol::Inbound{bare});
     CHECK(bareJson.at("type") == "prompt");
     CHECK_FALSE(bareJson.contains("context"));
+    CHECK_FALSE(bareJson.contains("image"));
     CHECK_FALSE(bareJson.contains("seq"));
 
     protocol::Prompt withPage;
@@ -542,6 +548,27 @@ TEST_CASE("inbound toJson omits optional fields that are not set")
     const json pageJson = protocol::toJson(protocol::Inbound{withPage});
     CHECK(pageJson.at("context") == json::parse(R"({"page":3})"));
     CHECK(pageJson.at("seq") == 9);
+    CHECK_FALSE(pageJson.contains("image"));
+}
+
+TEST_CASE("prompt writes an image and its label under their JSON names")
+{
+    // Positional, so this also fixes that both members are the last ones.
+    const protocol::Context context{std::nullopt, 3, std::nullopt, std::nullopt, "page 3 of a.pdf"};
+    const protocol::Prompt prompt{kChatId, "hi", context, std::nullopt, "iVBORw0KGgo="};
+    const json value = protocol::toJson(protocol::Inbound{prompt});
+    CHECK(value
+          == json{{"type", "prompt"},
+                  {"chat_id", kChatId},
+                  {"text", "hi"},
+                  {"context", {{"page", 3}, {"image_label", "page 3 of a.pdf"}}},
+                  {"image", "iVBORw0KGgo="}});
+    checkInboundRoundTrip(value.dump());
+
+    // Each alone.
+    checkInboundRoundTrip(R"({"type":"prompt","chat_id":"c","text":"t","image":"iVBORw0KGgo="})");
+    checkInboundRoundTrip(
+        R"({"type":"prompt","chat_id":"c","text":"t","context":{"image_label":"page 1 of a.pdf"}})");
 }
 
 TEST_CASE("inbound fromJson treats missing and null optional fields as unset")
@@ -555,6 +582,14 @@ TEST_CASE("inbound fromJson treats missing and null optional fields as unset")
     REQUIRE(std::holds_alternative<protocol::Prompt>(nulls));
     CHECK_FALSE(std::get<protocol::Prompt>(nulls).context.has_value());
     CHECK_FALSE(std::get<protocol::Prompt>(nulls).seq.has_value());
+    CHECK_FALSE(std::get<protocol::Prompt>(nulls).image.has_value());
+
+    const auto nullImage = parseInbound(
+        R"({"type":"prompt","chat_id":"c","text":"t","context":{"image_label":null},"image":null})");
+    REQUIRE(std::holds_alternative<protocol::Prompt>(nullImage));
+    CHECK_FALSE(std::get<protocol::Prompt>(nullImage).image.has_value());
+    REQUIRE(std::get<protocol::Prompt>(nullImage).context.has_value());
+    CHECK_FALSE(std::get<protocol::Prompt>(nullImage).context->imageLabel.has_value());
 
     const auto partial = parseInbound(
         R"({"type":"prompt","chat_id":"c","text":"t","context":{"file":null,"page":2}})");
@@ -565,6 +600,7 @@ TEST_CASE("inbound fromJson treats missing and null optional fields as unset")
     CHECK(ctx->page == std::optional<int>(2));
     CHECK_FALSE(ctx->pageCount.has_value());
     CHECK_FALSE(ctx->selection.has_value());
+    CHECK_FALSE(ctx->imageLabel.has_value());
 }
 
 TEST_CASE("outbound fromJson ignores unknown keys")
@@ -602,4 +638,7 @@ TEST_CASE("inbound fromJson rejects invalid messages without throwing")
     CHECK(inboundFails(json::parse(kReadyLine)));
     CHECK(inboundFails(json::parse(R"({"type":"open_project"})")));
     CHECK(inboundFails(json::parse(R"({"type":"prompt","chat_id":"c","text":"t","context":"x"})")));
+    CHECK(inboundFails(json::parse(R"({"type":"prompt","chat_id":"c","text":"t","image":5})")));
+    CHECK(inboundFails(
+        json::parse(R"({"type":"prompt","chat_id":"c","text":"t","context":{"image_label":5}})")));
 }

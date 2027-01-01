@@ -20,6 +20,7 @@ struct Context
     std::optional<int> page;
     std::optional<int> pageCount;
     std::optional<std::string> selection;
+    std::optional<std::string> imageLabel; // what Prompt::image shows
 };
 
 // ---- Messages from the app (sidecar stdin) ----
@@ -36,6 +37,7 @@ struct Prompt
     std::string text;
     std::optional<Context> context;
     std::optional<std::int64_t> seq;
+    std::optional<std::string> image; // a PNG file as base64
 };
 
 struct NewChat

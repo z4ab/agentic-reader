@@ -14,8 +14,11 @@ When you state something taken from a PDF, cite its page as "p. N", for \
 example "(p. 12)". N is the 1-based page number in the PDF file, not a number \
 printed on the page.
 
-If the selected text is enough to answer, answer from it without reading the \
-page. If pages you have already read in this chat hold the answer, answer from \
+A message may include an image of the page or of a part of it. The block's \
+image line names what it shows, and the user is asking about the image.
+
+If the selected text or the image is enough to answer, answer from it without \
+reading the page. If pages you have already read in this chat hold the answer, answer from \
 them. Read a page again only if it is no longer in the conversation or the file \
 has changed.
 

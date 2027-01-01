@@ -40,7 +40,8 @@ implementation must follow these conventions.
    values of ANTHROPIC_API_KEY and one other variable.
 
 6. A chat whose reply raised CLINotFoundError, CLIConnectionError,
-   ProcessError, or ResultError (the CLI process is gone) is removed from the
+   ProcessError, or ResultError (the CLI process is gone), or CLIJSONDecodeError
+   (the SDK reads no more of its output, M15.1), is removed from the
    registry before its error is sent. A later prompt to that chat_id gets
    `unknown_chat`, and resume_chat with that chat_id succeeds and makes a new
    client. Other failures (`internal`) keep the chat, as
@@ -318,7 +319,8 @@ async def failed_reply(sc: Sidecar, project: Path, where: str, exc: Exception, s
         ),
         pytest.param(RuntimeError(MISSING_TEXT), "internal", id="phrase_in_other_exception"),
         pytest.param(RuntimeError("boom"), "internal", id="runtime_error"),
-        pytest.param(CLIJSONDecodeError("{not json", ValueError("bad")), "internal", id="json_decode"),
+        # A broken or too long line of CLI output. The SDK reads nothing after it (M15.1).
+        pytest.param(CLIJSONDecodeError("{not json", ValueError("bad")), "process", id="json_decode"),
     ],
 )
 def test_error_kind(exc, kind):
